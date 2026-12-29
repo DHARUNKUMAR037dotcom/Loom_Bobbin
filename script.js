@@ -32,7 +32,11 @@
       y: 360,
       vx: 0,
       vy: 0,
-      speed: 260,
+      angle: 0,
+      speed: 280,
+      accel: 18,
+      halfW: 40,
+      halfH: 15,
       colorIndex: 0,
     },
   };
@@ -87,10 +91,19 @@
     });
 
     window.addEventListener("keydown", (e) => {
+      if (
+        e.code === "ArrowLeft" ||
+        e.code === "ArrowRight" ||
+        e.code === "ArrowUp" ||
+        e.code === "ArrowDown" ||
+        e.code === "Space"
+      ) {
+        e.preventDefault();
+      }
+
       state.keys.add(e.code);
 
       if (e.code === "Space" && state.mode === "title") {
-        e.preventDefault();
         state.mode = "playing";
       } else if (e.code === "KeyP") {
         state.mode = state.mode === "playing" ? "paused" : "playing";
@@ -115,52 +128,72 @@
     if (state.mode === "title") {
       state.shuttle.x = GAME_WIDTH / 2 + Math.sin(state.elapsed * 1.4) * 48;
       state.shuttle.y = 474;
+      state.shuttle.angle = Math.cos(state.elapsed * 1.4) * 0.04;
       return;
     }
 
-    // Move shuttle horizontally and vertically with keyboard or pointer
-    const minX = 112;
-    const maxX = GAME_WIDTH - 112;
-    const minY = 160;
-    const maxY = 580;
+    // Strict movement boundaries inside the loom weaving area
+    const minX = 68 + state.shuttle.halfW;
+    const maxX = GAME_WIDTH - 68 - state.shuttle.halfW;
+    const minY = 144 + state.shuttle.halfH;
+    const maxY = 596 - state.shuttle.halfH;
 
     let moveX = 0;
     let moveY = 0;
 
-    if (state.keys.has("ArrowLeft") || state.keys.has("KeyA")) {
-      moveX -= 1;
-    }
-    if (state.keys.has("ArrowRight") || state.keys.has("KeyD")) {
-      moveX += 1;
-    }
-    if (state.keys.has("ArrowUp") || state.keys.has("KeyW")) {
-      moveY -= 1;
-    }
-    if (state.keys.has("ArrowDown") || state.keys.has("KeyS")) {
-      moveY += 1;
-    }
+    if (state.keys.has("ArrowLeft") || state.keys.has("KeyA")) moveX -= 1;
+    if (state.keys.has("ArrowRight") || state.keys.has("KeyD")) moveX += 1;
+    if (state.keys.has("ArrowUp") || state.keys.has("KeyW")) moveY -= 1;
+    if (state.keys.has("ArrowDown") || state.keys.has("KeyS")) moveY += 1;
+
+    const smoothFactor = 1 - Math.exp(-state.shuttle.accel * dt);
 
     if (moveX !== 0 || moveY !== 0) {
       const len = Math.hypot(moveX, moveY);
-      state.shuttle.vx = (moveX / len) * state.shuttle.speed;
-      state.shuttle.vy = (moveY / len) * state.shuttle.speed;
+      const targetVx = (moveX / len) * state.shuttle.speed;
+      const targetVy = (moveY / len) * state.shuttle.speed;
+      state.shuttle.vx += (targetVx - state.shuttle.vx) * smoothFactor;
+      state.shuttle.vy += (targetVy - state.shuttle.vy) * smoothFactor;
       state.shuttle.x += state.shuttle.vx * dt;
       state.shuttle.y += state.shuttle.vy * dt;
     } else if (state.pointer.isDown) {
-      const dx = state.pointer.x - state.shuttle.x;
-      const dy = state.pointer.y - state.shuttle.y;
-      const follow = Math.min(1, dt * 10);
-      state.shuttle.vx = dx * follow;
-      state.shuttle.vy = dy * follow;
-      state.shuttle.x += state.shuttle.vx;
-      state.shuttle.y += state.shuttle.vy;
+      const targetX = Math.max(minX, Math.min(maxX, state.pointer.x));
+      const targetY = Math.max(minY, Math.min(maxY, state.pointer.y));
+      const follow = 1 - Math.exp(-14 * dt);
+      const nextX = state.shuttle.x + (targetX - state.shuttle.x) * follow;
+      const nextY = state.shuttle.y + (targetY - state.shuttle.y) * follow;
+      state.shuttle.vx = dt > 0 ? (nextX - state.shuttle.x) / dt : 0;
+      state.shuttle.vy = dt > 0 ? (nextY - state.shuttle.y) / dt : 0;
+      state.shuttle.x = nextX;
+      state.shuttle.y = nextY;
     } else {
-      state.shuttle.vx *= 0.85;
-      state.shuttle.vy *= 0.85;
+      const damp = Math.exp(-12 * dt);
+      state.shuttle.vx *= damp;
+      state.shuttle.vy *= damp;
+      state.shuttle.x += state.shuttle.vx * dt;
+      state.shuttle.y += state.shuttle.vy * dt;
     }
 
-    state.shuttle.x = Math.max(minX, Math.min(maxX, state.shuttle.x));
-    state.shuttle.y = Math.max(minY, Math.min(maxY, state.shuttle.y));
+    // Clamp to boundaries and zero velocity on impact to prevent jitter
+    if (state.shuttle.x <= minX) {
+      state.shuttle.x = minX;
+      if (state.shuttle.vx < 0) state.shuttle.vx = 0;
+    } else if (state.shuttle.x >= maxX) {
+      state.shuttle.x = maxX;
+      if (state.shuttle.vx > 0) state.shuttle.vx = 0;
+    }
+
+    if (state.shuttle.y <= minY) {
+      state.shuttle.y = minY;
+      if (state.shuttle.vy < 0) state.shuttle.vy = 0;
+    } else if (state.shuttle.y >= maxY) {
+      state.shuttle.y = maxY;
+      if (state.shuttle.vy > 0) state.shuttle.vy = 0;
+    }
+
+    // Smooth banking/tilt animation based on velocity
+    const targetAngle = Math.max(-0.18, Math.min(0.18, state.shuttle.vy * 0.0005));
+    state.shuttle.angle += (targetAngle - state.shuttle.angle) * smoothFactor;
   }
 
   function drawRoundedRect(x, y, w, h, r) {
@@ -302,6 +335,7 @@
     // Wooden shuttle-weft bobbin
     ctx.save();
     ctx.translate(state.shuttle.x, state.shuttle.y);
+    ctx.rotate(state.shuttle.angle);
 
     // Subtle drop shadow
     ctx.fillStyle = "rgba(45, 25, 10, 0.25)";
