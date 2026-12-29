@@ -21,6 +21,7 @@
     mode: "title", // "title" | "playing" | "paused" | "gameover"
     lastTime: 0,
     elapsed: 0,
+    score: 0,
     spoolEnergy: 100, // 0 to 100%
     pointer: {
       x: GAME_WIDTH / 2,
@@ -49,6 +50,8 @@
       index: 0,
       stepIndex: 0,
       completedCount: 0,
+      elapsed: 0,
+      lastPoints: 0,
       bannerTimer: 0,
     },
   };
@@ -164,6 +167,7 @@
 
   function resetGame() {
     state.mode = "playing";
+    state.score = 0;
     state.spoolEnergy = 100;
     state.shuttle.x = GAME_WIDTH / 2;
     state.shuttle.y = 360;
@@ -174,6 +178,8 @@
     state.pattern.index = 0;
     state.pattern.stepIndex = 0;
     state.pattern.completedCount = 0;
+    state.pattern.elapsed = 0;
+    state.pattern.lastPoints = 0;
     state.pattern.bannerTimer = 0;
     state.particles = [];
   }
@@ -290,6 +296,7 @@
     }
 
     // Update seam pattern progress
+    state.pattern.elapsed += dt;
     const currentPattern = SEAM_PATTERNS[state.pattern.index];
     const targetPt = currentPattern.points[state.pattern.stepIndex];
     if (targetPt) {
@@ -303,13 +310,22 @@
           targetPt.y,
           THREAD_PALETTE[state.shuttle.colorIndex]
         );
+        state.score += 25;
         state.pattern.stepIndex += 1;
 
         if (state.pattern.stepIndex >= currentPattern.points.length) {
+          const speedBonus = Math.max(
+            0,
+            Math.round(100 - state.pattern.elapsed * 10)
+          );
+          const patternPoints = 100 + speedBonus;
+          state.score += patternPoints;
+          state.pattern.lastPoints = patternPoints;
           state.pattern.completedCount += 1;
           state.pattern.bannerTimer = 1.6;
           state.pattern.index = (state.pattern.index + 1) % SEAM_PATTERNS.length;
           state.pattern.stepIndex = 0;
+          state.pattern.elapsed = 0;
         }
       }
     }
@@ -750,18 +766,22 @@
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(
-      `Spool: ${Math.ceil(state.spoolEnergy)}%  •  ${currentPattern.name} (${state.pattern.stepIndex}/${currentPattern.points.length})  •  Done: ${state.pattern.completedCount}`,
+      `Score: ${state.score}  •  Spool: ${Math.ceil(state.spoolEnergy)}%  •  ${currentPattern.name} (${state.pattern.stepIndex}/${currentPattern.points.length})`,
       GAME_WIDTH / 2,
       barY + barH + 14
     );
 
     if (state.pattern.bannerTimer > 0) {
       ctx.fillStyle = "rgba(42, 157, 143, 0.92)";
-      drawRoundedRect(GAME_WIDTH / 2 - 110, 168, 220, 32, 16);
+      drawRoundedRect(GAME_WIDTH / 2 - 125, 168, 250, 32, 16);
       ctx.fill();
       ctx.fillStyle = "#ffffff";
       ctx.font = "bold 14px system-ui, sans-serif";
-      ctx.fillText("SEAM PATTERN COMPLETE!", GAME_WIDTH / 2, 185);
+      ctx.fillText(
+        `PATTERN COMPLETE! +${state.pattern.lastPoints}`,
+        GAME_WIDTH / 2,
+        185
+      );
     }
   }
 
@@ -791,7 +811,7 @@
     ctx.fillStyle = "#7d5a3c";
     ctx.font = "600 15px system-ui, sans-serif";
     ctx.fillText(
-      `Seams Completed: ${state.pattern.completedCount}`,
+      `Score: ${state.score}  •  Seams: ${state.pattern.completedCount}`,
       GAME_WIDTH / 2,
       cardY + 86
     );
