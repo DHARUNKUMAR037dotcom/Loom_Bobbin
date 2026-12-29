@@ -18,9 +18,10 @@
   let animationFrameId = null;
 
   const state = {
-    mode: "title", // "title" | "playing" | "paused"
+    mode: "title", // "title" | "playing" | "paused" | "gameover"
     lastTime: 0,
     elapsed: 0,
+    spoolEnergy: 100, // 0 to 100%
     pointer: {
       x: GAME_WIDTH / 2,
       y: GAME_HEIGHT / 2,
@@ -116,6 +117,8 @@
 
       if (state.mode === "title") {
         state.mode = "playing";
+      } else if (state.mode === "gameover") {
+        resetGame();
       } else if (state.mode === "playing") {
         state.shuttle.colorIndex =
           (state.shuttle.colorIndex + 1) % THREAD_PALETTE.length;
@@ -147,7 +150,9 @@
 
       if (e.code === "Space" && state.mode === "title") {
         state.mode = "playing";
-      } else if (e.code === "KeyP") {
+      } else if (e.code === "Space" && state.mode === "gameover") {
+        resetGame();
+      } else if (e.code === "KeyP" && (state.mode === "playing" || state.mode === "paused")) {
         state.mode = state.mode === "playing" ? "paused" : "playing";
       }
     });
@@ -157,11 +162,27 @@
     });
   }
 
+  function resetGame() {
+    state.mode = "playing";
+    state.spoolEnergy = 100;
+    state.shuttle.x = GAME_WIDTH / 2;
+    state.shuttle.y = 360;
+    state.shuttle.vx = 0;
+    state.shuttle.vy = 0;
+    state.shuttle.windProgress = 0;
+    state.shuttle.spoolsCompleted = 0;
+    state.pattern.index = 0;
+    state.pattern.stepIndex = 0;
+    state.pattern.completedCount = 0;
+    state.pattern.bannerTimer = 0;
+    state.particles = [];
+  }
+
   /**
    * Update all game objects for the current frame.
    */
   function updateGameObjects(dt) {
-    if (state.mode === "paused") {
+    if (state.mode === "paused" || state.mode === "gameover") {
       return;
     }
 
@@ -237,6 +258,13 @@
     const targetAngle = Math.max(-0.18, Math.min(0.18, state.shuttle.vy * 0.0005));
     state.shuttle.angle += (targetAngle - state.shuttle.angle) * smoothFactor;
 
+    // Drain spool energy gradually during play
+    state.spoolEnergy = Math.max(0, state.spoolEnergy - 4.5 * dt);
+    if (state.spoolEnergy <= 0) {
+      state.mode = "gameover";
+      return;
+    }
+
     // Advance thread winding animation based on shuttle movement
     const speedMag = Math.hypot(state.shuttle.vx, state.shuttle.vy);
     state.shuttle.windPhase += speedMag * dt * 0.06;
@@ -249,6 +277,7 @@
       if (dist < state.shuttle.halfW * 0.75 + node.radius) {
         const collectedColor = THREAD_PALETTE[node.colorIndex];
         state.shuttle.colorIndex = node.colorIndex;
+        state.spoolEnergy = Math.min(100, state.spoolEnergy + 12);
         state.shuttle.windProgress += 20;
         if (state.shuttle.windProgress >= 100) {
           state.shuttle.windProgress = 0;
@@ -703,9 +732,14 @@
     drawRoundedRect(barX, barY, barW, barH, 7);
     ctx.fill();
 
-    const fillW = (barW * state.shuttle.windProgress) / 100;
+    const fillW = (barW * state.spoolEnergy) / 100;
     if (fillW > 0) {
-      ctx.fillStyle = THREAD_PALETTE[state.shuttle.colorIndex];
+      ctx.fillStyle =
+        state.spoolEnergy <= 15
+          ? "#e65c4f"
+          : state.spoolEnergy <= 35
+          ? "#f2a93b"
+          : "#2a9d8f";
       drawRoundedRect(barX, barY, fillW, barH, 7);
       ctx.fill();
     }
@@ -716,7 +750,7 @@
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(
-      `Seam: ${currentPattern.name} (${state.pattern.stepIndex}/${currentPattern.points.length})  •  Done: ${state.pattern.completedCount}`,
+      `Spool: ${Math.ceil(state.spoolEnergy)}%  •  ${currentPattern.name} (${state.pattern.stepIndex}/${currentPattern.points.length})  •  Done: ${state.pattern.completedCount}`,
       GAME_WIDTH / 2,
       barY + barH + 14
     );
@@ -729,6 +763,51 @@
       ctx.font = "bold 14px system-ui, sans-serif";
       ctx.fillText("SEAM PATTERN COMPLETE!", GAME_WIDTH / 2, 185);
     }
+  }
+
+  function drawGameOverOverlay() {
+    ctx.fillStyle = "rgba(20, 14, 10, 0.45)";
+    ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+
+    const cardX = 84;
+    const cardY = 230;
+    const cardW = GAME_WIDTH - 168;
+    const cardH = 176;
+
+    ctx.fillStyle = "rgba(255, 251, 244, 0.96)";
+    drawRoundedRect(cardX, cardY, cardW, cardH, 16);
+    ctx.fill();
+
+    ctx.strokeStyle = "#e65c4f";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    ctx.fillStyle = "#4a2e1b";
+    ctx.font = "bold 30px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("OUT OF SPOOL!", GAME_WIDTH / 2, cardY + 48);
+
+    ctx.fillStyle = "#7d5a3c";
+    ctx.font = "600 15px system-ui, sans-serif";
+    ctx.fillText(
+      `Seams Completed: ${state.pattern.completedCount}`,
+      GAME_WIDTH / 2,
+      cardY + 86
+    );
+
+    const btnW = 200;
+    const btnH = 42;
+    const btnX = GAME_WIDTH / 2 - btnW / 2;
+    const btnY = cardY + 116;
+
+    ctx.fillStyle = "#e65c4f";
+    drawRoundedRect(btnX, btnY, btnW, btnH, 21);
+    ctx.fill();
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 15px system-ui, sans-serif";
+    ctx.fillText("TAP OR SPACE TO RETRY", GAME_WIDTH / 2, btnY + btnH / 2 + 1);
   }
 
   /**
@@ -745,6 +824,8 @@
 
     if (state.mode === "title") {
       drawTitleOverlay();
+    } else if (state.mode === "gameover") {
+      drawGameOverOverlay();
     }
   }
 
