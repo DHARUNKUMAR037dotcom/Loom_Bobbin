@@ -38,7 +38,12 @@
       halfW: 40,
       halfH: 15,
       colorIndex: 0,
+      windProgress: 0, // 0 to 100
+      windPhase: 0,
+      spoolsCompleted: 0,
     },
+    threadNodes: [],
+    particles: [],
   };
 
   /**
@@ -194,6 +199,71 @@
     // Smooth banking/tilt animation based on velocity
     const targetAngle = Math.max(-0.18, Math.min(0.18, state.shuttle.vy * 0.0005));
     state.shuttle.angle += (targetAngle - state.shuttle.angle) * smoothFactor;
+
+    // Advance thread winding animation based on shuttle movement
+    const speedMag = Math.hypot(state.shuttle.vx, state.shuttle.vy);
+    state.shuttle.windPhase += speedMag * dt * 0.06;
+
+    // Check collection of thread nodes along the weaving path
+    for (let i = state.threadNodes.length - 1; i >= 0; i--) {
+      const node = state.threadNodes[i];
+      node.pulse += dt * 4;
+      const dist = Math.hypot(state.shuttle.x - node.x, state.shuttle.y - node.y);
+      if (dist < state.shuttle.halfW * 0.75 + node.radius) {
+        const collectedColor = THREAD_PALETTE[node.colorIndex];
+        state.shuttle.colorIndex = node.colorIndex;
+        state.shuttle.windProgress += 20;
+        if (state.shuttle.windProgress >= 100) {
+          state.shuttle.windProgress = 0;
+          state.shuttle.spoolsCompleted += 1;
+        }
+        spawnCollectParticles(node.x, node.y, collectedColor);
+        state.threadNodes.splice(i, 1);
+        spawnThreadNode();
+      }
+    }
+
+    // Update collection particles
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      const p = state.particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.life -= dt;
+      if (p.life <= 0) {
+        state.particles.splice(i, 1);
+      }
+    }
+  }
+
+  function spawnThreadNode() {
+    const minX = 110;
+    const maxX = GAME_WIDTH - 110;
+    const minY = 175;
+    const maxY = 430;
+    state.threadNodes.push({
+      x: minX + Math.random() * (maxX - minX),
+      y: minY + Math.random() * (maxY - minY),
+      colorIndex: Math.floor(Math.random() * THREAD_PALETTE.length),
+      radius: 11,
+      pulse: Math.random() * Math.PI * 2,
+    });
+  }
+
+  function spawnCollectParticles(x, y, color) {
+    for (let i = 0; i < 10; i++) {
+      const angle = (Math.PI * 2 * i) / 10 + Math.random() * 0.3;
+      const speed = 50 + Math.random() * 80;
+      state.particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        life: 0.45,
+        maxLife: 0.45,
+        color,
+        size: 3 + Math.random() * 3,
+      });
+    }
   }
 
   function drawRoundedRect(x, y, w, h, r) {
@@ -362,15 +432,18 @@
     drawRoundedRect(-18, -6, 36, 12, 4);
     ctx.fill();
 
-    // Colorful wound weft bobbin
+    // Colorful wound weft bobbin (grows fuller with windProgress)
+    const fillRatio = 0.25 + (state.shuttle.windProgress / 100) * 0.75;
+    const bobbinW = 30 * fillRatio;
     ctx.fillStyle = threadColor;
-    drawRoundedRect(-15, -5, 30, 10, 3);
+    drawRoundedRect(-bobbinW / 2, -5, bobbinW, 10, 3);
     ctx.fill();
 
-    // Thread wrap highlights on bobbin
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.35)";
+    // Animated thread wrap highlights on bobbin
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.45)";
     ctx.lineWidth = 1.5;
-    for (let tx = -10; tx <= 10; tx += 5) {
+    const wrapOffset = (state.shuttle.windPhase % 5) - 2.5;
+    for (let tx = -bobbinW / 2 + 3 + wrapOffset; tx <= bobbinW / 2 - 2; tx += 5) {
       ctx.beginPath();
       ctx.moveTo(tx, -4);
       ctx.lineTo(tx, 4);
@@ -448,6 +521,87 @@
     ctx.fillText("TAP OR SPACE TO PLAY", GAME_WIDTH / 2, btnY + btnH / 2 + 1);
   }
 
+  function drawWeavingPathAndNodes() {
+    if (state.mode === "title") return;
+
+    // Gentle weaving guide path across the loom
+    ctx.save();
+    ctx.strokeStyle = "rgba(140, 90, 45, 0.22)";
+    ctx.lineWidth = 3;
+    ctx.setLineDash([8, 8]);
+    ctx.beginPath();
+    ctx.moveTo(96, 300);
+    ctx.bezierCurveTo(180, 210, 300, 390, GAME_WIDTH - 96, 300);
+    ctx.stroke();
+    ctx.restore();
+
+    // Collectible colorful thread nodes
+    state.threadNodes.forEach((node) => {
+      const color = THREAD_PALETTE[node.colorIndex];
+      const glow = 3 + Math.sin(node.pulse) * 2;
+
+      ctx.fillStyle = "rgba(255, 255, 255, 0.65)";
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, node.radius + glow, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, node.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, node.radius - 3, -0.6, 1.4);
+      ctx.stroke();
+    });
+
+    // Collection sparkle particles
+    state.particles.forEach((p) => {
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  function drawWindingHUD() {
+    if (state.mode === "title") return;
+
+    const barX = 96;
+    const barY = 122;
+    const barW = GAME_WIDTH - 192;
+    const barH = 14;
+
+    ctx.fillStyle = "rgba(255, 251, 244, 0.9)";
+    drawRoundedRect(barX - 4, barY - 4, barW + 8, barH + 8, 10);
+    ctx.fill();
+
+    ctx.fillStyle = "#e2d3be";
+    drawRoundedRect(barX, barY, barW, barH, 7);
+    ctx.fill();
+
+    const fillW = (barW * state.shuttle.windProgress) / 100;
+    if (fillW > 0) {
+      ctx.fillStyle = THREAD_PALETTE[state.shuttle.colorIndex];
+      drawRoundedRect(barX, barY, fillW, barH, 7);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = "#4a2e1b";
+    ctx.font = "bold 12px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(
+      `Spools: ${state.shuttle.spoolsCompleted}  •  Winding: ${state.shuttle.windProgress}%`,
+      GAME_WIDTH / 2,
+      barY + barH + 14
+    );
+  }
+
   /**
    * Render all graphics for the current frame.
    */
@@ -457,6 +611,8 @@
     drawLoftBackground();
     drawHangingSpools();
     drawWoodenLoom();
+    drawWeavingPathAndNodes();
+    drawWindingHUD();
 
     if (state.mode === "title") {
       drawTitleOverlay();
@@ -485,6 +641,9 @@
 
   function init() {
     initCanvas();
+    for (let i = 0; i < 3; i++) {
+      spawnThreadNode();
+    }
     handleInput();
     startAnimation();
   }
