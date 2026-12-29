@@ -216,6 +216,18 @@
       state.pointer.x = pos.x;
       state.pointer.y = pos.y;
 
+      // Check pause button in bottom-left corner during play/pause
+      if (
+        (state.mode === "playing" || state.mode === "paused") &&
+        pos.x >= 12 &&
+        pos.x <= 46 &&
+        pos.y >= GAME_HEIGHT - 42 &&
+        pos.y <= GAME_HEIGHT - 8
+      ) {
+        state.mode = state.mode === "playing" ? "paused" : "playing";
+        return;
+      }
+
       // Check mute button in bottom-right corner
       if (
         pos.x >= GAME_WIDTH - 48 &&
@@ -229,7 +241,19 @@
 
       state.pointer.isDown = true;
 
-      // Mute / Unmute button in bottom-right corner
+      // Pause button in bottom-left corner during play/pause
+    if (state.mode === "playing" || state.mode === "paused") {
+      ctx.fillStyle = "rgba(74, 46, 27, 0.85)";
+      drawRoundedRect(12, GAME_HEIGHT - 42, 34, 34, 17);
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "15px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(state.mode === "paused" ? "▶" : "⏸", 29, GAME_HEIGHT - 24);
+    }
+
+    // Mute / Unmute button in bottom-right corner
     ctx.fillStyle = "rgba(74, 46, 27, 0.85)";
     drawRoundedRect(GAME_WIDTH - 46, GAME_HEIGHT - 42, 34, 34, 17);
     ctx.fill();
@@ -287,6 +311,8 @@
         resetGame();
       } else if (e.code === "KeyP" && (state.mode === "playing" || state.mode === "paused")) {
         state.mode = state.mode === "playing" ? "paused" : "playing";
+      } else if (e.code === "KeyR" && state.mode === "paused") {
+        resetGame();
       } else if (e.code === "KeyM") {
         toggleMute();
       }
@@ -349,7 +375,9 @@
     state.shuttle.y = 360;
     state.shuttle.vx = 0;
     state.shuttle.vy = 0;
+    state.shuttle.angle = 0;
     state.shuttle.windProgress = 0;
+    state.shuttle.windPhase = 0;
     state.shuttle.spoolsCompleted = 0;
     state.shuttle.slowTimer = 0;
     state.shuttle.hitCooldown = 0;
@@ -362,6 +390,10 @@
     state.hitFlashTimer = 0;
     state.shakeTimer = 0;
     state.particles = [];
+    state.threadNodes = [];
+    for (let i = 0; i < 3; i++) {
+      spawnThreadNode();
+    }
     state.tangledWarps = [];
     state.barrierCycle.index = 0;
     state.barrierCycle.phaseState = "warning";
@@ -383,6 +415,18 @@
     }
 
     state.elapsed += dt;
+
+    // Pause button in bottom-left corner during play/pause
+    if (state.mode === "playing" || state.mode === "paused") {
+      ctx.fillStyle = "rgba(74, 46, 27, 0.85)";
+      drawRoundedRect(12, GAME_HEIGHT - 42, 34, 34, 17);
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "15px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(state.mode === "paused" ? "▶" : "⏸", 29, GAME_HEIGHT - 24);
+    }
 
     // Mute / Unmute button in bottom-right corner
     ctx.fillStyle = "rgba(74, 46, 27, 0.85)";
@@ -1041,8 +1085,8 @@
     ctx.fillText("LOOM BOBBIN", GAME_WIDTH / 2, cardY + 52);
 
     ctx.fillStyle = "#7d5a3c";
-    ctx.font = "600 15px system-ui, sans-serif";
-    ctx.fillText("Weave colorful tapestries", GAME_WIDTH / 2, cardY + 88);
+    ctx.font = "600 13px system-ui, sans-serif";
+    ctx.fillText("Arrow Keys or Drag to Weave • P: Pause", GAME_WIDTH / 2, cardY + 86);
 
     const btnW = 190;
     const btnH = 42;
@@ -1306,6 +1350,53 @@
         125
       );
     }
+  }
+
+  function drawPausedOverlay() {
+    ctx.fillStyle = "rgba(20, 14, 10, 0.45)";
+    ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+
+    const cardX = 84;
+    const cardY = 225;
+    const cardW = GAME_WIDTH - 168;
+    const cardH = 200;
+
+    ctx.fillStyle = "rgba(255, 251, 244, 0.96)";
+    drawRoundedRect(cardX, cardY, cardW, cardH, 16);
+    ctx.fill();
+
+    ctx.strokeStyle = "#c89f74";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    ctx.fillStyle = "#4a2e1b";
+    ctx.font = "bold 28px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("PAUSED", GAME_WIDTH / 2, cardY + 46);
+
+    ctx.fillStyle = "#7d5a3c";
+    ctx.font = "600 13px system-ui, sans-serif";
+    ctx.fillText("Press P to Resume • R to Restart", GAME_WIDTH / 2, cardY + 78);
+
+    const btnW = 190;
+    const btnH = 40;
+    const btnX = GAME_WIDTH / 2 - btnW / 2;
+
+    // Resume button
+    ctx.fillStyle = "#2a9d8f";
+    drawRoundedRect(btnX, cardY + 98, btnW, btnH, 20);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 15px system-ui, sans-serif";
+    ctx.fillText("RESUME", GAME_WIDTH / 2, cardY + 119);
+
+    // Restart button
+    ctx.fillStyle = "#e65c4f";
+    drawRoundedRect(btnX, cardY + 146, btnW, btnH, 20);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText("RESTART", GAME_WIDTH / 2, cardY + 167);
   }
 
   function drawLevelCompleteOverlay() {
@@ -1631,6 +1722,18 @@
 
     ctx.restore();
 
+    // Pause button in bottom-left corner during play/pause
+    if (state.mode === "playing" || state.mode === "paused") {
+      ctx.fillStyle = "rgba(74, 46, 27, 0.85)";
+      drawRoundedRect(12, GAME_HEIGHT - 42, 34, 34, 17);
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "15px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(state.mode === "paused" ? "▶" : "⏸", 29, GAME_HEIGHT - 24);
+    }
+
     // Mute / Unmute button in bottom-right corner
     ctx.fillStyle = "rgba(74, 46, 27, 0.85)";
     drawRoundedRect(GAME_WIDTH - 46, GAME_HEIGHT - 42, 34, 34, 17);
@@ -1643,6 +1746,8 @@
 
     if (state.mode === "title") {
       drawTitleOverlay();
+    } else if (state.mode === "paused") {
+      drawPausedOverlay();
     } else if (state.mode === "levelcomplete") {
       drawLevelCompleteOverlay();
     } else if (state.mode === "victory") {
