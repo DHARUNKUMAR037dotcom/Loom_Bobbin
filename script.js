@@ -52,6 +52,12 @@
     threadNodes: [],
     particles: [],
     barriers: [],
+    barrierCycle: {
+      order: ["red", "amber", "cyan"],
+      index: 0,
+      phaseState: "warning", // "warning" | "active"
+      timer: 1.5,
+    },
     pattern: {
       index: 0,
       stepIndex: 0,
@@ -187,16 +193,9 @@
   }
 
   function syncBarriersToPhase() {
-    const completed = state.pattern.completedCount;
-    const desired = ["amber"];
-    if (completed >= 1) desired.push("cyan");
-    if (completed >= 2) desired.push("red");
-
-    if (state.barriers.length < desired.length) {
-      for (let i = state.barriers.length; i < desired.length; i++) {
-        spawnBarrier(desired[i]);
-      }
-    }
+    const type = state.barrierCycle.order[state.barrierCycle.index];
+    state.barriers = [];
+    spawnBarrier(type);
   }
 
   function resetGame() {
@@ -218,7 +217,9 @@
     state.pattern.lastPoints = 0;
     state.pattern.bannerTimer = 0;
     state.particles = [];
-    state.barriers = [];
+    state.barrierCycle.index = 0;
+    state.barrierCycle.phaseState = "warning";
+    state.barrierCycle.timer = 1.5;
     syncBarriersToPhase();
   }
 
@@ -380,14 +381,52 @@
       }
     }
 
+    if (state.barrierCycle.phaseState === "warning") {
+      const nextType = state.barrierCycle.order[state.barrierCycle.index];
+      const warnColors = {
+        red: "#e65c4f",
+        amber: "#f2a93b",
+        cyan: "#00b4d8",
+      };
+      const warnLabels = {
+        red: "⚠ RED HAZARD INCOMING!",
+        amber: "⚠ AMBER SNAG INCOMING!",
+        cyan: "⚠ CYAN PIN INCOMING!",
+      };
+      ctx.fillStyle = warnColors[nextType];
+      drawRoundedRect(GAME_WIDTH / 2 - 120, 102, 240, 26, 13);
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 12px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(warnLabels[nextType], GAME_WIDTH / 2, 116);
+    }
+
     if (state.pattern.bannerTimer > 0) {
       state.pattern.bannerTimer = Math.max(0, state.pattern.bannerTimer - dt);
     }
 
-    // Update barriers & check collisions
-    syncBarriersToPhase();
+    // Update cycling barrier phases (warning -> active -> next)
+    state.barrierCycle.timer -= dt;
+    if (state.barrierCycle.timer <= 0) {
+      if (state.barrierCycle.phaseState === "warning") {
+        state.barrierCycle.phaseState = "active";
+        state.barrierCycle.timer = 5.5;
+      } else {
+        state.barrierCycle.index =
+          (state.barrierCycle.index + 1) % state.barrierCycle.order.length;
+        state.barrierCycle.phaseState = "warning";
+        state.barrierCycle.timer = 1.5;
+        syncBarriersToPhase();
+      }
+    }
+
+    // Update barriers & check collisions when active
+    const barriersActive = state.barrierCycle.phaseState === "active";
     state.barriers.forEach((b) => {
       b.phase += dt * 3;
+      if (!barriersActive) return;
+
       b.x += b.vx * dt;
       if (b.x < 96) {
         b.x = 96;
@@ -913,6 +952,27 @@
       barY + barH + 10
     );
 
+    if (state.barrierCycle.phaseState === "warning") {
+      const nextType = state.barrierCycle.order[state.barrierCycle.index];
+      const warnColors = {
+        red: "#e65c4f",
+        amber: "#f2a93b",
+        cyan: "#00b4d8",
+      };
+      const warnLabels = {
+        red: "⚠ RED HAZARD INCOMING!",
+        amber: "⚠ AMBER SNAG INCOMING!",
+        cyan: "⚠ CYAN PIN INCOMING!",
+      };
+      ctx.fillStyle = warnColors[nextType];
+      drawRoundedRect(GAME_WIDTH / 2 - 120, 102, 240, 26, 13);
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 12px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(warnLabels[nextType], GAME_WIDTH / 2, 116);
+    }
+
     if (state.pattern.bannerTimer > 0) {
       ctx.fillStyle = "rgba(42, 157, 143, 0.92)";
       drawRoundedRect(GAME_WIDTH / 2 - 125, 108, 250, 32, 16);
@@ -976,9 +1036,36 @@
   function drawBarriers() {
     if (state.mode === "title") return;
 
+    const isWarning = state.barrierCycle.phaseState === "warning";
+
     state.barriers.forEach((b) => {
       ctx.save();
       ctx.translate(b.x, b.y);
+
+      if (isWarning) {
+        const warnColor =
+          b.type === "red"
+            ? "#e65c4f"
+            : b.type === "amber"
+            ? "#f2a93b"
+            : "#00b4d8";
+        const pulse = 6 + Math.sin(state.elapsed * 12) * 4;
+        ctx.strokeStyle = warnColor;
+        ctx.lineWidth = 3;
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.arc(0, 0, b.radius + pulse, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = warnColor;
+        ctx.font = "bold 14px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("⚠", 0, 1);
+        ctx.restore();
+        return;
+      }
 
       if (b.type === "amber") {
         // Amber: Tangled yarn knot (slows shuttle)
