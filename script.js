@@ -139,7 +139,7 @@
         state.mode = "playing";
       } else if (state.mode === "levelcomplete") {
         startLevel2();
-      } else if (state.mode === "gameover") {
+      } else if (state.mode === "gameover" || state.mode === "victory") {
         resetGame();
       } else if (state.mode === "playing") {
         state.shuttle.colorIndex =
@@ -174,7 +174,10 @@
         state.mode = "playing";
       } else if (e.code === "Space" && state.mode === "levelcomplete") {
         startLevel2();
-      } else if (e.code === "Space" && state.mode === "gameover") {
+      } else if (
+        e.code === "Space" &&
+        (state.mode === "gameover" || state.mode === "victory")
+      ) {
         resetGame();
       } else if (e.code === "KeyP" && (state.mode === "playing" || state.mode === "paused")) {
         state.mode = state.mode === "playing" ? "paused" : "playing";
@@ -265,7 +268,8 @@
     if (
       state.mode === "paused" ||
       state.mode === "gameover" ||
-      state.mode === "levelcomplete"
+      state.mode === "levelcomplete" ||
+      state.mode === "victory"
     ) {
       return;
     }
@@ -361,9 +365,9 @@
     const targetAngle = Math.max(-0.18, Math.min(0.18, state.shuttle.vy * 0.0005));
     state.shuttle.angle += (targetAngle - state.shuttle.angle) * smoothFactor;
 
-    // Drain spool energy gradually during play (gentle in Level 1: Colony Training)
+    // Drain spool energy gradually during play (gentle in Level 1, balanced in Level 2)
     const level = state.currentLevel;
-    const drainRate = level === 1 ? 2.0 : 5.0;
+    const drainRate = level === 1 ? 2.0 : 4.2;
     state.spoolEnergy = Math.max(0, state.spoolEnergy - drainRate * dt);
     if (state.spoolEnergy <= 0) {
       state.mode = "gameover";
@@ -429,6 +433,10 @@
 
           if (state.currentLevel === 1 && state.pattern.completedCount >= 3) {
             state.mode = "levelcomplete";
+            return;
+          }
+          if (state.currentLevel === 2 && state.pattern.completedCount >= 6) {
+            state.mode = "victory";
             return;
           }
         }
@@ -571,9 +579,9 @@
           state.shuttle.hitCooldown <= 0
         ) {
           tw.tangleFlash = 0.6;
-          state.shuttle.slowTimer = 0.8;
+          state.shuttle.slowTimer = 0.65;
           state.spoolEnergy = Math.max(0, state.spoolEnergy - 8);
-          state.shuttle.hitCooldown = 0.8;
+          state.shuttle.hitCooldown = 1.0;
           state.hitFlashColor = "#8c3b2b";
           state.hitFlashTimer = 0.28;
           state.shakeTimer = 0.18;
@@ -649,9 +657,9 @@
           state.shuttle.hitCooldown <= 0
         ) {
           tw.tangleFlash = 0.6;
-          state.shuttle.slowTimer = 0.8;
+          state.shuttle.slowTimer = 0.65;
           state.spoolEnergy = Math.max(0, state.spoolEnergy - 8);
-          state.shuttle.hitCooldown = 0.8;
+          state.shuttle.hitCooldown = 1.0;
           state.hitFlashColor = "#8c3b2b";
           state.hitFlashTimer = 0.28;
           state.shakeTimer = 0.18;
@@ -1215,6 +1223,55 @@
     ctx.fillText("CONTINUE TO LEVEL 2", GAME_WIDTH / 2, btnY + btnH / 2 + 1);
   }
 
+  function drawVictoryOverlay() {
+    ctx.fillStyle = "rgba(20, 14, 10, 0.45)";
+    ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+
+    const cardX = 74;
+    const cardY = 220;
+    const cardW = GAME_WIDTH - 148;
+    const cardH = 196;
+
+    ctx.fillStyle = "rgba(255, 251, 244, 0.96)";
+    drawRoundedRect(cardX, cardY, cardW, cardH, 16);
+    ctx.fill();
+
+    ctx.strokeStyle = "#f2a93b";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    ctx.fillStyle = "#4a2e1b";
+    ctx.font = "bold 26px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("TAPESTRY COMPLETE!", GAME_WIDTH / 2, cardY + 46);
+
+    ctx.fillStyle = "#7d5a3c";
+    ctx.font = "600 14px system-ui, sans-serif";
+    ctx.fillText("High-Pressure Finale Cleared", GAME_WIDTH / 2, cardY + 78);
+
+    ctx.fillStyle = "#4a2e1b";
+    ctx.font = "bold 15px system-ui, sans-serif";
+    ctx.fillText(
+      `Score: ${state.score}  •  Best: ${state.bestScore}`,
+      GAME_WIDTH / 2,
+      cardY + 108
+    );
+
+    const btnW = 200;
+    const btnH = 44;
+    const btnX = GAME_WIDTH / 2 - btnW / 2;
+    const btnY = cardY + 134;
+
+    ctx.fillStyle = "#f2a93b";
+    drawRoundedRect(btnX, btnY, btnW, btnH, 22);
+    ctx.fill();
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 15px system-ui, sans-serif";
+    ctx.fillText("PLAY AGAIN", GAME_WIDTH / 2, btnY + btnH / 2 + 1);
+  }
+
   function drawGameOverOverlay() {
     ctx.fillStyle = "rgba(20, 14, 10, 0.45)";
     ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
@@ -1444,6 +1501,8 @@
       drawTitleOverlay();
     } else if (state.mode === "levelcomplete") {
       drawLevelCompleteOverlay();
+    } else if (state.mode === "victory") {
+      drawVictoryOverlay();
     } else if (state.mode === "gameover") {
       drawGameOverOverlay();
     }
