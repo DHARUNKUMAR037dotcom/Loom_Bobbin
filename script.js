@@ -29,7 +29,9 @@
     keys: new Set(),
     shuttle: {
       x: GAME_WIDTH / 2,
-      y: 474,
+      y: 360,
+      vx: 0,
+      vy: 0,
       speed: 260,
       colorIndex: 0,
     },
@@ -112,25 +114,53 @@
 
     if (state.mode === "title") {
       state.shuttle.x = GAME_WIDTH / 2 + Math.sin(state.elapsed * 1.4) * 48;
+      state.shuttle.y = 474;
       return;
     }
 
-    // Move shuttle with keyboard or pointer
-    const minX = 118;
-    const maxX = GAME_WIDTH - 118;
+    // Move shuttle horizontally and vertically with keyboard or pointer
+    const minX = 112;
+    const maxX = GAME_WIDTH - 112;
+    const minY = 160;
+    const maxY = 580;
+
+    let moveX = 0;
+    let moveY = 0;
 
     if (state.keys.has("ArrowLeft") || state.keys.has("KeyA")) {
-      state.shuttle.x -= state.shuttle.speed * dt;
+      moveX -= 1;
     }
     if (state.keys.has("ArrowRight") || state.keys.has("KeyD")) {
-      state.shuttle.x += state.shuttle.speed * dt;
+      moveX += 1;
     }
-    if (state.pointer.isDown) {
+    if (state.keys.has("ArrowUp") || state.keys.has("KeyW")) {
+      moveY -= 1;
+    }
+    if (state.keys.has("ArrowDown") || state.keys.has("KeyS")) {
+      moveY += 1;
+    }
+
+    if (moveX !== 0 || moveY !== 0) {
+      const len = Math.hypot(moveX, moveY);
+      state.shuttle.vx = (moveX / len) * state.shuttle.speed;
+      state.shuttle.vy = (moveY / len) * state.shuttle.speed;
+      state.shuttle.x += state.shuttle.vx * dt;
+      state.shuttle.y += state.shuttle.vy * dt;
+    } else if (state.pointer.isDown) {
       const dx = state.pointer.x - state.shuttle.x;
-      state.shuttle.x += dx * Math.min(1, dt * 10);
+      const dy = state.pointer.y - state.shuttle.y;
+      const follow = Math.min(1, dt * 10);
+      state.shuttle.vx = dx * follow;
+      state.shuttle.vy = dy * follow;
+      state.shuttle.x += state.shuttle.vx;
+      state.shuttle.y += state.shuttle.vy;
+    } else {
+      state.shuttle.vx *= 0.85;
+      state.shuttle.vy *= 0.85;
     }
 
     state.shuttle.x = Math.max(minX, Math.min(maxX, state.shuttle.x));
+    state.shuttle.y = Math.max(minY, Math.min(maxY, state.shuttle.y));
   }
 
   function drawRoundedRect(x, y, w, h, r) {
@@ -254,18 +284,65 @@
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    // Wooden shuttle
+    // Trailing weft thread
+    const threadColor = THREAD_PALETTE[state.shuttle.colorIndex];
+    ctx.strokeStyle = threadColor;
+    ctx.lineWidth = 3;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(state.shuttle.x - 32, state.shuttle.y);
+    ctx.quadraticCurveTo(
+      state.shuttle.x - 56,
+      state.shuttle.y + Math.sin(state.elapsed * 6) * 8,
+      state.shuttle.x - 78,
+      state.shuttle.y + 6
+    );
+    ctx.stroke();
+
+    // Wooden shuttle-weft bobbin
     ctx.save();
     ctx.translate(state.shuttle.x, state.shuttle.y);
-    ctx.fillStyle = "#8c5228";
+
+    // Subtle drop shadow
+    ctx.fillStyle = "rgba(45, 25, 10, 0.25)";
     ctx.beginPath();
-    ctx.moveTo(-36, 0);
-    ctx.quadraticCurveTo(0, -13, 36, 0);
-    ctx.quadraticCurveTo(0, 13, -36, 0);
+    ctx.ellipse(2, 6, 38, 12, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = THREAD_PALETTE[state.shuttle.colorIndex];
-    drawRoundedRect(-14, -4, 28, 8, 3);
+
+    // Tapered wooden shuttle body
+    const shuttleGrad = ctx.createLinearGradient(0, -14, 0, 14);
+    shuttleGrad.addColorStop(0, "#b8743b");
+    shuttleGrad.addColorStop(0.5, "#8c5228");
+    shuttleGrad.addColorStop(1, "#633616");
+    ctx.fillStyle = shuttleGrad;
+    ctx.beginPath();
+    ctx.moveTo(-40, 0);
+    ctx.quadraticCurveTo(-18, -15, 0, -14);
+    ctx.quadraticCurveTo(18, -15, 40, 0);
+    ctx.quadraticCurveTo(18, 15, 0, 14);
+    ctx.quadraticCurveTo(-18, 15, -40, 0);
     ctx.fill();
+
+    // Recessed bobbin cavity
+    ctx.fillStyle = "#3e220e";
+    drawRoundedRect(-18, -6, 36, 12, 4);
+    ctx.fill();
+
+    // Colorful wound weft bobbin
+    ctx.fillStyle = threadColor;
+    drawRoundedRect(-15, -5, 30, 10, 3);
+    ctx.fill();
+
+    // Thread wrap highlights on bobbin
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.35)";
+    ctx.lineWidth = 1.5;
+    for (let tx = -10; tx <= 10; tx += 5) {
+      ctx.beginPath();
+      ctx.moveTo(tx, -4);
+      ctx.lineTo(tx, 4);
+      ctx.stroke();
+    }
+
     ctx.restore();
 
     const woodGrad = ctx.createLinearGradient(frameX, 0, frameX + postW, 0);
