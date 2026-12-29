@@ -327,8 +327,10 @@
     const targetAngle = Math.max(-0.18, Math.min(0.18, state.shuttle.vy * 0.0005));
     state.shuttle.angle += (targetAngle - state.shuttle.angle) * smoothFactor;
 
-    // Drain spool energy gradually during play
-    state.spoolEnergy = Math.max(0, state.spoolEnergy - 4.5 * dt);
+    // Drain spool energy gradually during play (gentle in Level 1: Colony Training)
+    const level = 1 + Math.floor(state.pattern.completedCount / 3);
+    const drainRate = level === 1 ? 2.0 : 4.5;
+    state.spoolEnergy = Math.max(0, state.spoolEnergy - drainRate * dt);
     if (state.spoolEnergy <= 0) {
       state.mode = "gameover";
       return;
@@ -367,7 +369,8 @@
         state.shuttle.x - targetPt.x,
         state.shuttle.y - targetPt.y
       );
-      if (distToTarget < 28) {
+      const hitRadius = level === 1 ? 34 : 28;
+      if (distToTarget < hitRadius) {
         spawnCollectParticles(
           targetPt.x,
           targetPt.y,
@@ -393,7 +396,7 @@
       }
     }
 
-    if (state.barrierCycle.phaseState === "warning") {
+    if (level >= 2 && state.barrierCycle.phaseState === "warning") {
       const nextType = state.barrierCycle.order[state.barrierCycle.index];
       const warnColors = {
         red: "#e65c4f",
@@ -414,6 +417,24 @@
       ctx.fillText(warnLabels[nextType], GAME_WIDTH / 2, 116);
     }
 
+    if (level === 1 && state.mode === "playing") {
+      let tip = "Follow numbered seam waypoints (1 → 2 → 3 → 4)";
+      if (state.pattern.completedCount === 0 && state.pattern.stepIndex === 0) {
+        tip = "Move bobbin with Arrow keys or Drag to waypoint 1";
+      } else if (state.shuttle.windProgress < 20) {
+        tip = "Collect glowing thread nodes to wind & refill spool";
+      }
+
+      ctx.fillStyle = "rgba(74, 46, 27, 0.85)";
+      drawRoundedRect(GAME_WIDTH / 2 - 175, GAME_HEIGHT - 36, 350, 24, 12);
+      ctx.fill();
+      ctx.fillStyle = "#fdf6e9";
+      ctx.font = "600 11px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(tip, GAME_WIDTH / 2, GAME_HEIGHT - 24);
+    }
+
     if (state.pattern.bannerTimer > 0) {
       state.pattern.bannerTimer = Math.max(0, state.pattern.bannerTimer - dt);
     }
@@ -427,69 +448,70 @@
       }
     }
 
-    // Update cycling barrier phases (warning -> active -> next)
-    state.barrierCycle.timer -= dt;
-    if (state.barrierCycle.timer <= 0) {
-      if (state.barrierCycle.phaseState === "warning") {
-        state.barrierCycle.phaseState = "active";
-        state.barrierCycle.timer = 5.5;
-      } else {
-        state.barrierCycle.index =
-          (state.barrierCycle.index + 1) % state.barrierCycle.order.length;
-        state.barrierCycle.phaseState = "warning";
-        state.barrierCycle.timer = 1.5;
-        syncBarriersToPhase();
-      }
-    }
-
-    // Update barriers & check collisions when active
-    const barriersActive = state.barrierCycle.phaseState === "active";
-    state.barriers.forEach((b) => {
-      b.phase += dt * 3;
-      if (!barriersActive) return;
-
-      b.x += b.vx * dt;
-      if (b.x < 96) {
-        b.x = 96;
-        b.vx = Math.abs(b.vx);
-      } else if (b.x > GAME_WIDTH - 96) {
-        b.x = GAME_WIDTH - 96;
-        b.vx = -Math.abs(b.vx);
-      }
-
-      const dx = state.shuttle.x - b.x;
-      const dy = state.shuttle.y - b.y;
-      // Accurate ellipse-vs-circle collision matching the shuttle's 40x15 shape
-      const rx = state.shuttle.halfW + b.radius - 4;
-      const ry = state.shuttle.halfH + b.radius - 2;
-      const normDistSq = (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry);
-
-      if (normDistSq <= 1) {
-        if (b.type === "amber") {
-          state.shuttle.slowTimer = 1.2;
-          state.hitFlashColor = "#f2a93b";
-          state.hitFlashTimer = 0.25;
-        } else if (b.type === "cyan") {
-          const dist = Math.hypot(dx, dy) || 1;
-          const nx = dx / dist;
-          const ny = dy / dist;
-          state.shuttle.vx = nx * 260;
-          state.shuttle.vy = ny * 260;
-          state.shuttle.x += nx * 12;
-          state.shuttle.y += ny * 12;
-          state.hitFlashColor = "#00b4d8";
-          state.hitFlashTimer = 0.25;
-          state.shakeTimer = 0.15;
-        } else if (b.type === "red" && state.shuttle.hitCooldown <= 0) {
-          state.spoolEnergy = Math.max(0, state.spoolEnergy - 18);
-          state.shuttle.hitCooldown = 1.0;
-          state.hitFlashColor = "#e65c4f";
-          state.hitFlashTimer = 0.35;
-          state.shakeTimer = 0.22;
-          spawnCollectParticles(state.shuttle.x, state.shuttle.y, "#e65c4f");
+    // Update cycling barrier phases (disabled in Level 1: Colony Training)
+    if (level >= 2) {
+      state.barrierCycle.timer -= dt;
+      if (state.barrierCycle.timer <= 0) {
+        if (state.barrierCycle.phaseState === "warning") {
+          state.barrierCycle.phaseState = "active";
+          state.barrierCycle.timer = 5.5;
+        } else {
+          state.barrierCycle.index =
+            (state.barrierCycle.index + 1) % state.barrierCycle.order.length;
+          state.barrierCycle.phaseState = "warning";
+          state.barrierCycle.timer = 1.5;
+          syncBarriersToPhase();
         }
       }
-    });
+
+      // Update barriers & check collisions when active
+      const barriersActive = state.barrierCycle.phaseState === "active";
+      state.barriers.forEach((b) => {
+        b.phase += dt * 3;
+        if (!barriersActive) return;
+
+        b.x += b.vx * dt;
+        if (b.x < 96) {
+          b.x = 96;
+          b.vx = Math.abs(b.vx);
+        } else if (b.x > GAME_WIDTH - 96) {
+          b.x = GAME_WIDTH - 96;
+          b.vx = -Math.abs(b.vx);
+        }
+
+        const dx = state.shuttle.x - b.x;
+        const dy = state.shuttle.y - b.y;
+        const rx = state.shuttle.halfW + b.radius - 4;
+        const ry = state.shuttle.halfH + b.radius - 2;
+        const normDistSq = (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry);
+
+        if (normDistSq <= 1) {
+          if (b.type === "amber") {
+            state.shuttle.slowTimer = 1.2;
+            state.hitFlashColor = "#f2a93b";
+            state.hitFlashTimer = 0.25;
+          } else if (b.type === "cyan") {
+            const dist = Math.hypot(dx, dy) || 1;
+            const nx = dx / dist;
+            const ny = dy / dist;
+            state.shuttle.vx = nx * 260;
+            state.shuttle.vy = ny * 260;
+            state.shuttle.x += nx * 12;
+            state.shuttle.y += ny * 12;
+            state.hitFlashColor = "#00b4d8";
+            state.hitFlashTimer = 0.25;
+            state.shakeTimer = 0.15;
+          } else if (b.type === "red" && state.shuttle.hitCooldown <= 0) {
+            state.spoolEnergy = Math.max(0, state.spoolEnergy - 18);
+            state.shuttle.hitCooldown = 1.0;
+            state.hitFlashColor = "#e65c4f";
+            state.hitFlashTimer = 0.35;
+            state.shakeTimer = 0.22;
+            spawnCollectParticles(state.shuttle.x, state.shuttle.y, "#e65c4f");
+          }
+        }
+      });
+    }
 
     // Update best score live
     if (state.score > state.bestScore) {
@@ -920,7 +942,12 @@
     const pillH = 28;
     const pillW = (hudW - 32) / 3;
     const pills = [
-      { label: `LVL ${level}`, icon: "★", bg: "#f2a93b", x: hudX + 8 },
+      {
+        label: level === 1 ? "LVL 1: Training" : `LVL ${level}`,
+        icon: "★",
+        bg: "#f2a93b",
+        x: hudX + 8,
+      },
       { label: `${state.score}`, icon: "✦", bg: "#2a9d8f", x: hudX + 16 + pillW },
       { label: `BEST ${state.bestScore}`, icon: "🏆", bg: "#4a6fa5", x: hudX + 24 + pillW * 2 },
     ];
@@ -986,7 +1013,7 @@
       barY + barH + 10
     );
 
-    if (state.barrierCycle.phaseState === "warning") {
+    if (level >= 2 && state.barrierCycle.phaseState === "warning") {
       const nextType = state.barrierCycle.order[state.barrierCycle.index];
       const warnColors = {
         red: "#e65c4f",
@@ -1005,6 +1032,24 @@
       ctx.font = "bold 12px system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.fillText(warnLabels[nextType], GAME_WIDTH / 2, 116);
+    }
+
+    if (level === 1 && state.mode === "playing") {
+      let tip = "Follow numbered seam waypoints (1 → 2 → 3 → 4)";
+      if (state.pattern.completedCount === 0 && state.pattern.stepIndex === 0) {
+        tip = "Move bobbin with Arrow keys or Drag to waypoint 1";
+      } else if (state.shuttle.windProgress < 20) {
+        tip = "Collect glowing thread nodes to wind & refill spool";
+      }
+
+      ctx.fillStyle = "rgba(74, 46, 27, 0.85)";
+      drawRoundedRect(GAME_WIDTH / 2 - 175, GAME_HEIGHT - 36, 350, 24, 12);
+      ctx.fill();
+      ctx.fillStyle = "#fdf6e9";
+      ctx.font = "600 11px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(tip, GAME_WIDTH / 2, GAME_HEIGHT - 24);
     }
 
     if (state.pattern.bannerTimer > 0) {
@@ -1068,7 +1113,8 @@
   }
 
   function drawBarriers() {
-    if (state.mode === "title") return;
+    const level = 1 + Math.floor(state.pattern.completedCount / 3);
+    if (state.mode === "title" || level === 1) return;
 
     const isWarning = state.barrierCycle.phaseState === "warning";
 
