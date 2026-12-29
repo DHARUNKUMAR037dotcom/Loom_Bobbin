@@ -20,7 +20,8 @@
   const BEST_SCORE_KEY = "loom_bobbin_best_score";
 
   const state = {
-    mode: "title", // "title" | "playing" | "paused" | "gameover"
+    mode: "title", // "title" | "playing" | "paused" | "levelcomplete" | "gameover"
+    currentLevel: 1,
     lastTime: 0,
     elapsed: 0,
     score: 0,
@@ -135,6 +136,8 @@
 
       if (state.mode === "title") {
         state.mode = "playing";
+      } else if (state.mode === "levelcomplete") {
+        startLevel2();
       } else if (state.mode === "gameover") {
         resetGame();
       } else if (state.mode === "playing") {
@@ -168,6 +171,8 @@
 
       if (e.code === "Space" && state.mode === "title") {
         state.mode = "playing";
+      } else if (e.code === "Space" && state.mode === "levelcomplete") {
+        startLevel2();
       } else if (e.code === "Space" && state.mode === "gameover") {
         resetGame();
       } else if (e.code === "KeyP" && (state.mode === "playing" || state.mode === "paused")) {
@@ -201,8 +206,22 @@
     spawnBarrier(type);
   }
 
+  function startLevel2() {
+    state.currentLevel = 2;
+    state.mode = "playing";
+    state.spoolEnergy = 100;
+    state.pattern.stepIndex = 0;
+    state.pattern.elapsed = 0;
+    state.pattern.bannerTimer = 0;
+    state.barrierCycle.index = 0;
+    state.barrierCycle.phaseState = "warning";
+    state.barrierCycle.timer = 1.5;
+    syncBarriersToPhase();
+  }
+
   function resetGame() {
     state.mode = "playing";
+    state.currentLevel = 1;
     state.score = 0;
     state.spoolEnergy = 100;
     state.shuttle.x = GAME_WIDTH / 2;
@@ -232,7 +251,11 @@
    * Update all game objects for the current frame.
    */
   function updateGameObjects(dt) {
-    if (state.mode === "paused" || state.mode === "gameover") {
+    if (
+      state.mode === "paused" ||
+      state.mode === "gameover" ||
+      state.mode === "levelcomplete"
+    ) {
       return;
     }
 
@@ -328,7 +351,7 @@
     state.shuttle.angle += (targetAngle - state.shuttle.angle) * smoothFactor;
 
     // Drain spool energy gradually during play (gentle in Level 1: Colony Training)
-    const level = 1 + Math.floor(state.pattern.completedCount / 3);
+    const level = state.currentLevel;
     const drainRate = level === 1 ? 2.0 : 4.5;
     state.spoolEnergy = Math.max(0, state.spoolEnergy - drainRate * dt);
     if (state.spoolEnergy <= 0) {
@@ -392,6 +415,11 @@
           state.pattern.index = (state.pattern.index + 1) % SEAM_PATTERNS.length;
           state.pattern.stepIndex = 0;
           state.pattern.elapsed = 0;
+
+          if (state.currentLevel === 1 && state.pattern.completedCount >= 3) {
+            state.mode = "levelcomplete";
+            return;
+          }
         }
       }
     }
@@ -920,7 +948,7 @@
   function drawWindingHUD() {
     if (state.mode === "title") return;
 
-    const level = 1 + Math.floor(state.pattern.completedCount / 3);
+    const level = state.currentLevel;
     const currentPattern = SEAM_PATTERNS[state.pattern.index];
     const totalSteps = currentPattern.points.length;
 
@@ -1067,6 +1095,55 @@
     }
   }
 
+  function drawLevelCompleteOverlay() {
+    ctx.fillStyle = "rgba(20, 14, 10, 0.45)";
+    ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+
+    const cardX = 74;
+    const cardY = 220;
+    const cardW = GAME_WIDTH - 148;
+    const cardH = 196;
+
+    ctx.fillStyle = "rgba(255, 251, 244, 0.96)";
+    drawRoundedRect(cardX, cardY, cardW, cardH, 16);
+    ctx.fill();
+
+    ctx.strokeStyle = "#2a9d8f";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    ctx.fillStyle = "#4a2e1b";
+    ctx.font = "bold 26px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("LEVEL 1 COMPLETE!", GAME_WIDTH / 2, cardY + 46);
+
+    ctx.fillStyle = "#7d5a3c";
+    ctx.font = "600 14px system-ui, sans-serif";
+    ctx.fillText("Colony Training Mastered", GAME_WIDTH / 2, cardY + 78);
+
+    ctx.fillStyle = "#4a2e1b";
+    ctx.font = "bold 15px system-ui, sans-serif";
+    ctx.fillText(
+      `Seams: 3/3  •  Score: ${state.score}`,
+      GAME_WIDTH / 2,
+      cardY + 108
+    );
+
+    const btnW = 224;
+    const btnH = 44;
+    const btnX = GAME_WIDTH / 2 - btnW / 2;
+    const btnY = cardY + 134;
+
+    ctx.fillStyle = "#2a9d8f";
+    drawRoundedRect(btnX, btnY, btnW, btnH, 22);
+    ctx.fill();
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 15px system-ui, sans-serif";
+    ctx.fillText("CONTINUE TO LEVEL 2", GAME_WIDTH / 2, btnY + btnH / 2 + 1);
+  }
+
   function drawGameOverOverlay() {
     ctx.fillStyle = "rgba(20, 14, 10, 0.45)";
     ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
@@ -1113,8 +1190,7 @@
   }
 
   function drawBarriers() {
-    const level = 1 + Math.floor(state.pattern.completedCount / 3);
-    if (state.mode === "title" || level === 1) return;
+    if (state.mode === "title" || state.currentLevel === 1) return;
 
     const isWarning = state.barrierCycle.phaseState === "warning";
 
@@ -1249,6 +1325,8 @@
 
     if (state.mode === "title") {
       drawTitleOverlay();
+    } else if (state.mode === "levelcomplete") {
+      drawLevelCompleteOverlay();
     } else if (state.mode === "gameover") {
       drawGameOverOverlay();
     }
