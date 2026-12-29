@@ -44,7 +44,44 @@
     },
     threadNodes: [],
     particles: [],
+    pattern: {
+      index: 0,
+      stepIndex: 0,
+      completedCount: 0,
+      bannerTimer: 0,
+    },
   };
+
+  const SEAM_PATTERNS = [
+    {
+      name: "Zig-Zag Seam",
+      points: [
+        { x: 120, y: 240 },
+        { x: 200, y: 340 },
+        { x: 280, y: 240 },
+        { x: 360, y: 340 },
+      ],
+    },
+    {
+      name: "Wave Stitch",
+      points: [
+        { x: 115, y: 300 },
+        { x: 195, y: 220 },
+        { x: 285, y: 360 },
+        { x: 365, y: 260 },
+      ],
+    },
+    {
+      name: "Diamond Weave",
+      points: [
+        { x: 240, y: 200 },
+        { x: 345, y: 295 },
+        { x: 240, y: 390 },
+        { x: 135, y: 295 },
+        { x: 240, y: 200 },
+      ],
+    },
+  ];
 
   /**
    * Initialize the HTML5 canvas and 2D rendering context.
@@ -221,6 +258,35 @@
         state.threadNodes.splice(i, 1);
         spawnThreadNode();
       }
+    }
+
+    // Update seam pattern progress
+    const currentPattern = SEAM_PATTERNS[state.pattern.index];
+    const targetPt = currentPattern.points[state.pattern.stepIndex];
+    if (targetPt) {
+      const distToTarget = Math.hypot(
+        state.shuttle.x - targetPt.x,
+        state.shuttle.y - targetPt.y
+      );
+      if (distToTarget < 28) {
+        spawnCollectParticles(
+          targetPt.x,
+          targetPt.y,
+          THREAD_PALETTE[state.shuttle.colorIndex]
+        );
+        state.pattern.stepIndex += 1;
+
+        if (state.pattern.stepIndex >= currentPattern.points.length) {
+          state.pattern.completedCount += 1;
+          state.pattern.bannerTimer = 1.6;
+          state.pattern.index = (state.pattern.index + 1) % SEAM_PATTERNS.length;
+          state.pattern.stepIndex = 0;
+        }
+      }
+    }
+
+    if (state.pattern.bannerTimer > 0) {
+      state.pattern.bannerTimer = Math.max(0, state.pattern.bannerTimer - dt);
     }
 
     // Update collection particles
@@ -524,16 +590,69 @@
   function drawWeavingPathAndNodes() {
     if (state.mode === "title") return;
 
-    // Gentle weaving guide path across the loom
+    // Target seam pattern guide & woven progress
+    const currentPattern = SEAM_PATTERNS[state.pattern.index];
+    const pts = currentPattern.points;
+
+    // Dashed target seam line
     ctx.save();
-    ctx.strokeStyle = "rgba(140, 90, 45, 0.22)";
+    ctx.strokeStyle = "rgba(140, 90, 45, 0.28)";
     ctx.lineWidth = 3;
-    ctx.setLineDash([8, 8]);
+    ctx.setLineDash([7, 7]);
     ctx.beginPath();
-    ctx.moveTo(96, 300);
-    ctx.bezierCurveTo(180, 210, 300, 390, GAME_WIDTH - 96, 300);
+    pts.forEach((pt, idx) => {
+      if (idx === 0) ctx.moveTo(pt.x, pt.y);
+      else ctx.lineTo(pt.x, pt.y);
+    });
     ctx.stroke();
     ctx.restore();
+
+    // Woven seam thread for completed steps
+    if (state.pattern.stepIndex > 0) {
+      ctx.save();
+      ctx.strokeStyle = THREAD_PALETTE[state.shuttle.colorIndex];
+      ctx.lineWidth = 5;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      for (let i = 0; i <= state.pattern.stepIndex && i < pts.length; i++) {
+        const pt = pts[i];
+        if (i === 0) ctx.moveTo(pt.x, pt.y);
+        else ctx.lineTo(pt.x, pt.y);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Seam waypoints
+    pts.forEach((pt, idx) => {
+      const isDone = idx < state.pattern.stepIndex;
+      const isNext = idx === state.pattern.stepIndex;
+
+      if (isNext) {
+        const ringR = 16 + Math.sin(state.elapsed * 6) * 3;
+        ctx.strokeStyle = "#2a9d8f";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, ringR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = isDone
+        ? THREAD_PALETTE[state.shuttle.colorIndex]
+        : isNext
+        ? "#2a9d8f"
+        : "#e2d3be";
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 10, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = isDone || isNext ? "#ffffff" : "#6b4c32";
+      ctx.font = "bold 11px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(String(idx + 1), pt.x, pt.y + 0.5);
+    });
 
     // Collectible colorful thread nodes
     state.threadNodes.forEach((node) => {
@@ -591,15 +710,25 @@
       ctx.fill();
     }
 
+    const currentPattern = SEAM_PATTERNS[state.pattern.index];
     ctx.fillStyle = "#4a2e1b";
     ctx.font = "bold 12px system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(
-      `Spools: ${state.shuttle.spoolsCompleted}  •  Winding: ${state.shuttle.windProgress}%`,
+      `Seam: ${currentPattern.name} (${state.pattern.stepIndex}/${currentPattern.points.length})  •  Done: ${state.pattern.completedCount}`,
       GAME_WIDTH / 2,
       barY + barH + 14
     );
+
+    if (state.pattern.bannerTimer > 0) {
+      ctx.fillStyle = "rgba(42, 157, 143, 0.92)";
+      drawRoundedRect(GAME_WIDTH / 2 - 110, 168, 220, 32, 16);
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 14px system-ui, sans-serif";
+      ctx.fillText("SEAM PATTERN COMPLETE!", GAME_WIDTH / 2, 185);
+    }
   }
 
   /**
