@@ -56,6 +56,7 @@
     threadNodes: [],
     particles: [],
     barriers: [],
+    tangledWarps: [],
     barrierCycle: {
       order: ["red", "amber", "cyan"],
       index: 0,
@@ -206,6 +207,13 @@
     spawnBarrier(type);
   }
 
+  function spawnTangledWarps() {
+    state.tangledWarps = [
+      { y: 230, vy: 55, phase: 0 },
+      { y: 370, vy: -65, phase: Math.PI },
+    ];
+  }
+
   function startLevel2() {
     state.currentLevel = 2;
     state.mode = "playing";
@@ -217,6 +225,7 @@
     state.barrierCycle.phaseState = "warning";
     state.barrierCycle.timer = 1.5;
     syncBarriersToPhase();
+    spawnTangledWarps();
   }
 
   function resetGame() {
@@ -241,6 +250,7 @@
     state.hitFlashTimer = 0;
     state.shakeTimer = 0;
     state.particles = [];
+    state.tangledWarps = [];
     state.barrierCycle.index = 0;
     state.barrierCycle.phaseState = "warning";
     state.barrierCycle.timer = 1.5;
@@ -352,7 +362,7 @@
 
     // Drain spool energy gradually during play (gentle in Level 1: Colony Training)
     const level = state.currentLevel;
-    const drainRate = level === 1 ? 2.0 : 4.5;
+    const drainRate = level === 1 ? 2.0 : 5.0;
     state.spoolEnergy = Math.max(0, state.spoolEnergy - drainRate * dt);
     if (state.spoolEnergy <= 0) {
       state.mode = "gameover";
@@ -539,6 +549,31 @@
           }
         }
       });
+
+      // Moving tangled warp threads in Level 2: High-Pressure Finale
+      state.tangledWarps.forEach((tw) => {
+        tw.phase += dt * 5;
+        tw.y += tw.vy * dt;
+        if (tw.y < 185) {
+          tw.y = 185;
+          tw.vy = Math.abs(tw.vy);
+        } else if (tw.y > 445) {
+          tw.y = 445;
+          tw.vy = -Math.abs(tw.vy);
+        }
+
+        if (
+          Math.abs(state.shuttle.y - tw.y) < state.shuttle.halfH + 5 &&
+          state.shuttle.hitCooldown <= 0
+        ) {
+          state.shuttle.slowTimer = 0.8;
+          state.spoolEnergy = Math.max(0, state.spoolEnergy - 8);
+          state.shuttle.hitCooldown = 0.8;
+          state.hitFlashColor = "#8c5228";
+          state.hitFlashTimer = 0.25;
+          state.shakeTimer = 0.15;
+        }
+      });
     }
 
     // Update best score live
@@ -586,6 +621,31 @@
         maxLife: 0.45,
         color,
         size: 3 + Math.random() * 3,
+      });
+
+      // Moving tangled warp threads in Level 2: High-Pressure Finale
+      state.tangledWarps.forEach((tw) => {
+        tw.phase += dt * 5;
+        tw.y += tw.vy * dt;
+        if (tw.y < 185) {
+          tw.y = 185;
+          tw.vy = Math.abs(tw.vy);
+        } else if (tw.y > 445) {
+          tw.y = 445;
+          tw.vy = -Math.abs(tw.vy);
+        }
+
+        if (
+          Math.abs(state.shuttle.y - tw.y) < state.shuttle.halfH + 5 &&
+          state.shuttle.hitCooldown <= 0
+        ) {
+          state.shuttle.slowTimer = 0.8;
+          state.spoolEnergy = Math.max(0, state.spoolEnergy - 8);
+          state.shuttle.hitCooldown = 0.8;
+          state.hitFlashColor = "#8c5228";
+          state.hitFlashTimer = 0.25;
+          state.shakeTimer = 0.15;
+        }
       });
     }
   }
@@ -971,9 +1031,9 @@
     const pillW = (hudW - 32) / 3;
     const pills = [
       {
-        label: level === 1 ? "LVL 1: Training" : `LVL ${level}`,
+        label: level === 1 ? "LVL 1: Training" : "LVL 2: Finale",
         icon: "★",
-        bg: "#f2a93b",
+        bg: level === 1 ? "#f2a93b" : "#e65c4f",
         x: hudX + 8,
       },
       { label: `${state.score}`, icon: "✦", bg: "#2a9d8f", x: hudX + 16 + pillW },
@@ -1189,6 +1249,33 @@
     ctx.fillText("TAP OR SPACE TO RETRY", GAME_WIDTH / 2, btnY + btnH / 2 + 1);
   }
 
+  function drawTangledWarps() {
+    if (state.mode === "title" || state.currentLevel < 2) return;
+
+    state.tangledWarps.forEach((tw) => {
+      ctx.save();
+      ctx.strokeStyle = "#8c3b2b";
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      for (let x = 84; x <= GAME_WIDTH - 84; x += 12) {
+        const wave = Math.sin(x * 0.08 + tw.phase) * 5;
+        if (x === 84) ctx.moveTo(x, tw.y + wave);
+        else ctx.lineTo(x, tw.y + wave);
+      }
+      ctx.stroke();
+
+      // Tangle knots along the warp thread
+      ctx.fillStyle = "#5c2419";
+      for (let x = 130; x <= GAME_WIDTH - 130; x += 110) {
+        const wave = Math.sin(x * 0.08 + tw.phase) * 5;
+        ctx.beginPath();
+        ctx.arc(x, tw.y + wave, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    });
+  }
+
   function drawBarriers() {
     if (state.mode === "title" || state.currentLevel === 1) return;
 
@@ -1310,6 +1397,7 @@
     drawHangingSpools();
     drawWoodenLoom();
     drawWeavingPathAndNodes();
+    drawTangledWarps();
     drawBarriers();
     drawWindingHUD();
 
