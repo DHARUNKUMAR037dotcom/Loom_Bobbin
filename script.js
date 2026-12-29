@@ -209,8 +209,9 @@
 
   function spawnTangledWarps() {
     state.tangledWarps = [
-      { y: 230, vy: 55, phase: 0 },
-      { y: 370, vy: -65, phase: Math.PI },
+      { y: 215, vy: 58, phase: 0, tangleFlash: 0 },
+      { y: 310, vy: -50, phase: Math.PI * 0.7, tangleFlash: 0 },
+      { y: 405, vy: 64, phase: Math.PI * 1.4, tangleFlash: 0 },
     ];
   }
 
@@ -553,6 +554,9 @@
       // Moving tangled warp threads in Level 2: High-Pressure Finale
       state.tangledWarps.forEach((tw) => {
         tw.phase += dt * 5;
+        if (tw.tangleFlash > 0) {
+          tw.tangleFlash = Math.max(0, tw.tangleFlash - dt);
+        }
         tw.y += tw.vy * dt;
         if (tw.y < 185) {
           tw.y = 185;
@@ -566,12 +570,14 @@
           Math.abs(state.shuttle.y - tw.y) < state.shuttle.halfH + 5 &&
           state.shuttle.hitCooldown <= 0
         ) {
+          tw.tangleFlash = 0.6;
           state.shuttle.slowTimer = 0.8;
           state.spoolEnergy = Math.max(0, state.spoolEnergy - 8);
           state.shuttle.hitCooldown = 0.8;
-          state.hitFlashColor = "#8c5228";
-          state.hitFlashTimer = 0.25;
-          state.shakeTimer = 0.15;
+          state.hitFlashColor = "#8c3b2b";
+          state.hitFlashTimer = 0.28;
+          state.shakeTimer = 0.18;
+          spawnCollectParticles(state.shuttle.x, state.shuttle.y, "#8c3b2b");
         }
       });
     }
@@ -626,6 +632,9 @@
       // Moving tangled warp threads in Level 2: High-Pressure Finale
       state.tangledWarps.forEach((tw) => {
         tw.phase += dt * 5;
+        if (tw.tangleFlash > 0) {
+          tw.tangleFlash = Math.max(0, tw.tangleFlash - dt);
+        }
         tw.y += tw.vy * dt;
         if (tw.y < 185) {
           tw.y = 185;
@@ -639,12 +648,14 @@
           Math.abs(state.shuttle.y - tw.y) < state.shuttle.halfH + 5 &&
           state.shuttle.hitCooldown <= 0
         ) {
+          tw.tangleFlash = 0.6;
           state.shuttle.slowTimer = 0.8;
           state.spoolEnergy = Math.max(0, state.spoolEnergy - 8);
           state.shuttle.hitCooldown = 0.8;
-          state.hitFlashColor = "#8c5228";
-          state.hitFlashTimer = 0.25;
-          state.shakeTimer = 0.15;
+          state.hitFlashColor = "#8c3b2b";
+          state.hitFlashTimer = 0.28;
+          state.shakeTimer = 0.18;
+          spawnCollectParticles(state.shuttle.x, state.shuttle.y, "#8c3b2b");
         }
       });
     }
@@ -1254,8 +1265,8 @@
 
     state.tangledWarps.forEach((tw) => {
       ctx.save();
-      ctx.strokeStyle = "#8c3b2b";
-      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = tw.tangleFlash > 0 ? "#e65c4f" : "#8c3b2b";
+      ctx.lineWidth = tw.tangleFlash > 0 ? 5 : 3.5;
       ctx.beginPath();
       for (let x = 84; x <= GAME_WIDTH - 84; x += 12) {
         const wave = Math.sin(x * 0.08 + tw.phase) * 5;
@@ -1265,7 +1276,7 @@
       ctx.stroke();
 
       // Tangle knots along the warp thread
-      ctx.fillStyle = "#5c2419";
+      ctx.fillStyle = tw.tangleFlash > 0 ? "#e65c4f" : "#5c2419";
       for (let x = 130; x <= GAME_WIDTH - 130; x += 110) {
         const wave = Math.sin(x * 0.08 + tw.phase) * 5;
         ctx.beginPath();
@@ -1274,6 +1285,24 @@
       }
       ctx.restore();
     });
+
+    // Visual tangled feedback around the shuttle when slowed
+    if (state.shuttle.slowTimer > 0) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(140, 59, 43, 0.75)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.ellipse(state.shuttle.x, state.shuttle.y, 44, 20, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = "#8c3b2b";
+      ctx.font = "bold 11px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("TANGLED!", state.shuttle.x, state.shuttle.y - 24);
+      ctx.restore();
+    }
   }
 
   function drawBarriers() {
