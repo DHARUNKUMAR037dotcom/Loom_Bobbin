@@ -46,9 +46,12 @@
       windProgress: 0, // 0 to 100
       windPhase: 0,
       spoolsCompleted: 0,
+      slowTimer: 0,
+      hitCooldown: 0,
     },
     threadNodes: [],
     particles: [],
+    barriers: [],
     pattern: {
       index: 0,
       stepIndex: 0,
@@ -168,6 +171,34 @@
     });
   }
 
+  function spawnBarrier(type) {
+    const minX = 110;
+    const maxX = GAME_WIDTH - 110;
+    const minY = 190;
+    const maxY = 420;
+    state.barriers.push({
+      type, // "amber" | "cyan" | "red"
+      x: minX + Math.random() * (maxX - minX),
+      y: minY + Math.random() * (maxY - minY),
+      vx: (Math.random() < 0.5 ? -1 : 1) * (type === "red" ? 75 : 48),
+      radius: type === "red" ? 15 : 14,
+      phase: Math.random() * Math.PI * 2,
+    });
+  }
+
+  function syncBarriersToPhase() {
+    const completed = state.pattern.completedCount;
+    const desired = ["amber"];
+    if (completed >= 1) desired.push("cyan");
+    if (completed >= 2) desired.push("red");
+
+    if (state.barriers.length < desired.length) {
+      for (let i = state.barriers.length; i < desired.length; i++) {
+        spawnBarrier(desired[i]);
+      }
+    }
+  }
+
   function resetGame() {
     state.mode = "playing";
     state.score = 0;
@@ -178,6 +209,8 @@
     state.shuttle.vy = 0;
     state.shuttle.windProgress = 0;
     state.shuttle.spoolsCompleted = 0;
+    state.shuttle.slowTimer = 0;
+    state.shuttle.hitCooldown = 0;
     state.pattern.index = 0;
     state.pattern.stepIndex = 0;
     state.pattern.completedCount = 0;
@@ -185,6 +218,8 @@
     state.pattern.lastPoints = 0;
     state.pattern.bannerTimer = 0;
     state.particles = [];
+    state.barriers = [];
+    syncBarriersToPhase();
   }
 
   /**
@@ -220,10 +255,22 @@
 
     const smoothFactor = 1 - Math.exp(-state.shuttle.accel * dt);
 
+    if (state.shuttle.slowTimer > 0) {
+      state.shuttle.slowTimer = Math.max(0, state.shuttle.slowTimer - dt);
+    }
+    if (state.shuttle.hitCooldown > 0) {
+      state.shuttle.hitCooldown = Math.max(0, state.shuttle.hitCooldown - dt);
+    }
+
+    const activeSpeed =
+      state.shuttle.slowTimer > 0
+        ? state.shuttle.speed * 0.45
+        : state.shuttle.speed;
+
     if (moveX !== 0 || moveY !== 0) {
       const len = Math.hypot(moveX, moveY);
-      const targetVx = (moveX / len) * state.shuttle.speed;
-      const targetVy = (moveY / len) * state.shuttle.speed;
+      const targetVx = (moveX / len) * activeSpeed;
+      const targetVy = (moveY / len) * activeSpeed;
       state.shuttle.vx += (targetVx - state.shuttle.vx) * smoothFactor;
       state.shuttle.vy += (targetVy - state.shuttle.vy) * smoothFactor;
       state.shuttle.x += state.shuttle.vx * dt;
@@ -336,6 +383,40 @@
     if (state.pattern.bannerTimer > 0) {
       state.pattern.bannerTimer = Math.max(0, state.pattern.bannerTimer - dt);
     }
+
+    // Update barriers & check collisions
+    syncBarriersToPhase();
+    state.barriers.forEach((b) => {
+      b.phase += dt * 3;
+      b.x += b.vx * dt;
+      if (b.x < 96) {
+        b.x = 96;
+        b.vx = Math.abs(b.vx);
+      } else if (b.x > GAME_WIDTH - 96) {
+        b.x = GAME_WIDTH - 96;
+        b.vx = -Math.abs(b.vx);
+      }
+
+      const dx = state.shuttle.x - b.x;
+      const dy = state.shuttle.y - b.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < b.radius + 20) {
+        if (b.type === "amber") {
+          state.shuttle.slowTimer = 1.2;
+        } else if (b.type === "cyan") {
+          const nx = dist > 0 ? dx / dist : 0;
+          const ny = dist > 0 ? dy / dist : -1;
+          state.shuttle.vx = nx * 260;
+          state.shuttle.vy = ny * 260;
+          state.shuttle.x += nx * 12;
+          state.shuttle.y += ny * 12;
+        } else if (b.type === "red" && state.shuttle.hitCooldown <= 0) {
+          state.spoolEnergy = Math.max(0, state.spoolEnergy - 18);
+          state.shuttle.hitCooldown = 1.0;
+          spawnCollectParticles(state.shuttle.x, state.shuttle.y, "#e65c4f");
+        }
+      }
+    });
 
     // Update best score live
     if (state.score > state.bestScore) {
@@ -892,6 +973,84 @@
     ctx.fillText("TAP OR SPACE TO RETRY", GAME_WIDTH / 2, btnY + btnH / 2 + 1);
   }
 
+  function drawBarriers() {
+    if (state.mode === "title") return;
+
+    state.barriers.forEach((b) => {
+      ctx.save();
+      ctx.translate(b.x, b.y);
+
+      if (b.type === "amber") {
+        // Amber: Tangled yarn knot (slows shuttle)
+        ctx.fillStyle = "rgba(242, 169, 59, 0.25)";
+        ctx.beginPath();
+        ctx.arc(0, 0, b.radius + 5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#f2a93b";
+        ctx.beginPath();
+        ctx.arc(0, 0, b.radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = "#7d4e24";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(-3, -2, 6, 0, Math.PI * 1.5);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(3, 2, 6, Math.PI * 0.5, Math.PI * 2);
+        ctx.stroke();
+      } else if (b.type === "cyan") {
+        // Cyan: Diamond tension pin (bounces shuttle)
+        ctx.fillStyle = "rgba(0, 180, 216, 0.25)";
+        ctx.beginPath();
+        ctx.arc(0, 0, b.radius + 5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#00b4d8";
+        ctx.beginPath();
+        ctx.moveTo(0, -b.radius);
+        ctx.lineTo(b.radius, 0);
+        ctx.lineTo(0, b.radius);
+        ctx.lineTo(-b.radius, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      } else {
+        // Red: Sharp hazard needle (drains spool energy)
+        const pulse = 3 + Math.sin(b.phase * 2) * 2;
+        ctx.fillStyle = "rgba(230, 92, 79, 0.28)";
+        ctx.beginPath();
+        ctx.arc(0, 0, b.radius + pulse, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#e65c4f";
+        ctx.beginPath();
+        for (let i = 0; i < 8; i++) {
+          const ang = (Math.PI * 2 * i) / 8 + b.phase * 0.3;
+          const r = i % 2 === 0 ? b.radius + 2 : b.radius - 5;
+          const px = Math.cos(ang) * r;
+          const py = Math.sin(ang) * r;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 12px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("!", 0, 1);
+      }
+
+      ctx.restore();
+    });
+  }
+
   /**
    * Render all graphics for the current frame.
    */
@@ -902,6 +1061,7 @@
     drawHangingSpools();
     drawWoodenLoom();
     drawWeavingPathAndNodes();
+    drawBarriers();
     drawWindingHUD();
 
     if (state.mode === "title") {
@@ -936,6 +1096,7 @@
     for (let i = 0; i < 3; i++) {
       spawnThreadNode();
     }
+    syncBarriersToPhase();
     handleInput();
     startAnimation();
   }
