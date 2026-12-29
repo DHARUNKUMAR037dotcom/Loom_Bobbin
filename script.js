@@ -17,6 +17,86 @@
   let ctx = null;
   let animationFrameId = null;
 
+  const audio = {
+    ctx: null,
+    muted: false,
+    musicTimer: null,
+    moveSoundCooldown: 0,
+    noteIndex: 0,
+  };
+
+  function ensureAudio() {
+    if (!audio.ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) {
+        audio.ctx = new AudioCtx();
+      }
+    }
+    if (audio.ctx && audio.ctx.state === "suspended") {
+      audio.ctx.resume();
+    }
+  }
+
+  function playTone(freq, duration, type = "sine", volume = 0.08, delay = 0) {
+    if (audio.muted || !audio.ctx) return;
+    const now = audio.ctx.currentTime + delay;
+    const osc = audio.ctx.createOscillator();
+    const gain = audio.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(volume, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    osc.connect(gain);
+    gain.connect(audio.ctx.destination);
+    osc.start(now);
+    osc.stop(now + duration);
+  }
+
+  function playMoveTick() {
+    playTone(180 + Math.random() * 40, 0.04, "triangle", 0.025);
+  }
+
+  function playWindChime() {
+    playTone(523.25, 0.12, "sine", 0.08, 0);
+    playTone(659.25, 0.14, "sine", 0.08, 0.05);
+  }
+
+  function playStitch() {
+    playTone(440, 0.08, "triangle", 0.07);
+  }
+
+  function playHit() {
+    playTone(130, 0.18, "sawtooth", 0.09, 0);
+    playTone(95, 0.22, "sawtooth", 0.07, 0.06);
+  }
+
+  function playLevelComplete() {
+    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+      playTone(f, 0.22, "sine", 0.09, i * 0.08);
+    });
+  }
+
+  function playGameOver() {
+    [392, 349.23, 311.13, 261.63].forEach((f, i) => {
+      playTone(f, 0.26, "triangle", 0.08, i * 0.1);
+    });
+  }
+
+  function startMusic() {
+    if (audio.musicTimer !== null) return;
+    const scale = [261.63, 293.66, 329.63, 392.0, 440.0, 392.0, 329.63, 293.66];
+    audio.musicTimer = setInterval(() => {
+      if (audio.muted || state.mode !== "playing") return;
+      const freq = scale[audio.noteIndex % scale.length];
+      playTone(freq, 0.35, "sine", 0.03);
+      audio.noteIndex += 1;
+    }, 420);
+  }
+
+  function toggleMute() {
+    audio.muted = !audio.muted;
+  }
+
   const BEST_SCORE_KEY = "loom_bobbin_best_score";
 
   const state = {
@@ -130,12 +210,36 @@
    */
   function handleInput() {
     canvas.addEventListener("pointerdown", (e) => {
+      ensureAudio();
+      startMusic();
       const pos = getCanvasCoords(e);
       state.pointer.x = pos.x;
       state.pointer.y = pos.y;
+
+      // Check mute button in bottom-right corner
+      if (
+        pos.x >= GAME_WIDTH - 48 &&
+        pos.x <= GAME_WIDTH - 10 &&
+        pos.y >= GAME_HEIGHT - 44 &&
+        pos.y <= GAME_HEIGHT - 6
+      ) {
+        toggleMute();
+        return;
+      }
+
       state.pointer.isDown = true;
 
-      if (state.mode === "title") {
+      // Mute / Unmute button in bottom-right corner
+    ctx.fillStyle = "rgba(74, 46, 27, 0.85)";
+    drawRoundedRect(GAME_WIDTH - 46, GAME_HEIGHT - 42, 34, 34, 17);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "16px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(audio.muted ? "🔇" : "🔊", GAME_WIDTH - 29, GAME_HEIGHT - 24);
+
+    if (state.mode === "title") {
         state.mode = "playing";
       } else if (state.mode === "levelcomplete") {
         startLevel2();
@@ -158,6 +262,8 @@
     });
 
     window.addEventListener("keydown", (e) => {
+      ensureAudio();
+      startMusic();
       if (
         e.code === "ArrowLeft" ||
         e.code === "ArrowRight" ||
@@ -181,6 +287,8 @@
         resetGame();
       } else if (e.code === "KeyP" && (state.mode === "playing" || state.mode === "paused")) {
         state.mode = state.mode === "playing" ? "paused" : "playing";
+      } else if (e.code === "KeyM") {
+        toggleMute();
       }
     });
 
@@ -275,6 +383,16 @@
     }
 
     state.elapsed += dt;
+
+    // Mute / Unmute button in bottom-right corner
+    ctx.fillStyle = "rgba(74, 46, 27, 0.85)";
+    drawRoundedRect(GAME_WIDTH - 46, GAME_HEIGHT - 42, 34, 34, 17);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "16px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(audio.muted ? "🔇" : "🔊", GAME_WIDTH - 29, GAME_HEIGHT - 24);
 
     if (state.mode === "title") {
       state.shuttle.x = GAME_WIDTH / 2 + Math.sin(state.elapsed * 1.4) * 48;
@@ -371,12 +489,20 @@
     state.spoolEnergy = Math.max(0, state.spoolEnergy - drainRate * dt);
     if (state.spoolEnergy <= 0) {
       state.mode = "gameover";
+      playGameOver();
       return;
     }
 
     // Advance thread winding animation based on shuttle movement
     const speedMag = Math.hypot(state.shuttle.vx, state.shuttle.vy);
     state.shuttle.windPhase += speedMag * dt * 0.06;
+    if (audio.moveSoundCooldown > 0) {
+      audio.moveSoundCooldown = Math.max(0, audio.moveSoundCooldown - dt);
+    }
+    if (speedMag > 90 && audio.moveSoundCooldown <= 0) {
+      playMoveTick();
+      audio.moveSoundCooldown = 0.14;
+    }
 
     // Check collection of thread nodes along the weaving path
     for (let i = state.threadNodes.length - 1; i >= 0; i--) {
@@ -393,6 +519,7 @@
           state.shuttle.spoolsCompleted += 1;
         }
         spawnCollectParticles(node.x, node.y, collectedColor);
+        playWindChime();
         state.threadNodes.splice(i, 1);
         spawnThreadNode();
       }
@@ -416,6 +543,7 @@
         );
         state.score += 25;
         state.pattern.stepIndex += 1;
+        playStitch();
 
         if (state.pattern.stepIndex >= currentPattern.points.length) {
           const speedBonus = Math.max(
@@ -430,6 +558,7 @@
           state.pattern.index = (state.pattern.index + 1) % SEAM_PATTERNS.length;
           state.pattern.stepIndex = 0;
           state.pattern.elapsed = 0;
+          playLevelComplete();
 
           if (state.currentLevel === 1 && state.pattern.completedCount >= 3) {
             state.mode = "levelcomplete";
@@ -537,6 +666,7 @@
             state.shuttle.slowTimer = 1.2;
             state.hitFlashColor = "#f2a93b";
             state.hitFlashTimer = 0.25;
+            playHit();
           } else if (b.type === "cyan") {
             const dist = Math.hypot(dx, dy) || 1;
             const nx = dx / dist;
@@ -548,12 +678,14 @@
             state.hitFlashColor = "#00b4d8";
             state.hitFlashTimer = 0.25;
             state.shakeTimer = 0.15;
+            playHit();
           } else if (b.type === "red" && state.shuttle.hitCooldown <= 0) {
             state.spoolEnergy = Math.max(0, state.spoolEnergy - 18);
             state.shuttle.hitCooldown = 1.0;
             state.hitFlashColor = "#e65c4f";
             state.hitFlashTimer = 0.35;
             state.shakeTimer = 0.22;
+            playHit();
             spawnCollectParticles(state.shuttle.x, state.shuttle.y, "#e65c4f");
           }
         }
@@ -585,6 +717,7 @@
           state.hitFlashColor = "#8c3b2b";
           state.hitFlashTimer = 0.28;
           state.shakeTimer = 0.18;
+          playHit();
           spawnCollectParticles(state.shuttle.x, state.shuttle.y, "#8c3b2b");
         }
       });
@@ -663,6 +796,7 @@
           state.hitFlashColor = "#8c3b2b";
           state.hitFlashTimer = 0.28;
           state.shakeTimer = 0.18;
+          playHit();
           spawnCollectParticles(state.shuttle.x, state.shuttle.y, "#8c3b2b");
         }
       });
@@ -1496,6 +1630,16 @@
     }
 
     ctx.restore();
+
+    // Mute / Unmute button in bottom-right corner
+    ctx.fillStyle = "rgba(74, 46, 27, 0.85)";
+    drawRoundedRect(GAME_WIDTH - 46, GAME_HEIGHT - 42, 34, 34, 17);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "16px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(audio.muted ? "🔇" : "🔊", GAME_WIDTH - 29, GAME_HEIGHT - 24);
 
     if (state.mode === "title") {
       drawTitleOverlay();
