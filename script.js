@@ -17,11 +17,14 @@
   let ctx = null;
   let animationFrameId = null;
 
+  const BEST_SCORE_KEY = "loom_bobbin_best_score";
+
   const state = {
     mode: "title", // "title" | "playing" | "paused" | "gameover"
     lastTime: 0,
     elapsed: 0,
     score: 0,
+    bestScore: Number(localStorage.getItem(BEST_SCORE_KEY)) || 0,
     spoolEnergy: 100, // 0 to 100%
     pointer: {
       x: GAME_WIDTH / 2,
@@ -332,6 +335,12 @@
 
     if (state.pattern.bannerTimer > 0) {
       state.pattern.bannerTimer = Math.max(0, state.pattern.bannerTimer - dt);
+    }
+
+    // Update best score live
+    if (state.score > state.bestScore) {
+      state.bestScore = state.score;
+      localStorage.setItem(BEST_SCORE_KEY, String(state.bestScore));
     }
 
     // Update collection particles
@@ -735,52 +744,105 @@
   function drawWindingHUD() {
     if (state.mode === "title") return;
 
-    const barX = 96;
-    const barY = 122;
-    const barW = GAME_WIDTH - 192;
+    const level = 1 + Math.floor(state.pattern.completedCount / 3);
+    const currentPattern = SEAM_PATTERNS[state.pattern.index];
+    const totalSteps = currentPattern.points.length;
+
+    // Top HUD container card
+    const hudX = 20;
+    const hudY = 10;
+    const hudW = GAME_WIDTH - 40;
+    const hudH = 82;
+
+    ctx.fillStyle = "rgba(255, 250, 242, 0.94)";
+    drawRoundedRect(hudX, hudY, hudW, hudH, 14);
+    ctx.fill();
+    ctx.strokeStyle = "#c89f74";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Row 1: Level, Score, Best Score pills
+    const pillY = hudY + 8;
+    const pillH = 28;
+    const pillW = (hudW - 32) / 3;
+    const pills = [
+      { label: `LVL ${level}`, icon: "★", bg: "#f2a93b", x: hudX + 8 },
+      { label: `${state.score}`, icon: "✦", bg: "#2a9d8f", x: hudX + 16 + pillW },
+      { label: `BEST ${state.bestScore}`, icon: "🏆", bg: "#4a6fa5", x: hudX + 24 + pillW * 2 },
+    ];
+
+    pills.forEach((p) => {
+      ctx.fillStyle = p.bg;
+      drawRoundedRect(p.x, pillY, pillW, pillH, 8);
+      ctx.fill();
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 12px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`${p.icon} ${p.label}`, p.x + pillW / 2, pillY + pillH / 2 + 0.5);
+    });
+
+    // Row 2: Spool Energy & Seam Progress bars
+    const barY = hudY + 46;
     const barH = 14;
+    const halfW = (hudW - 28) / 2;
 
-    ctx.fillStyle = "rgba(255, 251, 244, 0.9)";
-    drawRoundedRect(barX - 4, barY - 4, barW + 8, barH + 8, 10);
-    ctx.fill();
-
+    // Left: Spool %
+    const spoolX = hudX + 8;
     ctx.fillStyle = "#e2d3be";
-    drawRoundedRect(barX, barY, barW, barH, 7);
+    drawRoundedRect(spoolX, barY, halfW, barH, 7);
     ctx.fill();
 
-    const fillW = (barW * state.spoolEnergy) / 100;
-    if (fillW > 0) {
+    const spoolFillW = (halfW * state.spoolEnergy) / 100;
+    if (spoolFillW > 0) {
       ctx.fillStyle =
         state.spoolEnergy <= 15
           ? "#e65c4f"
           : state.spoolEnergy <= 35
           ? "#f2a93b"
           : "#2a9d8f";
-      drawRoundedRect(barX, barY, fillW, barH, 7);
+      drawRoundedRect(spoolX, barY, spoolFillW, barH, 7);
       ctx.fill();
     }
 
-    const currentPattern = SEAM_PATTERNS[state.pattern.index];
     ctx.fillStyle = "#4a2e1b";
-    ctx.font = "bold 12px system-ui, sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
+    ctx.font = "bold 11px system-ui, sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText(`🧵 Spool ${Math.ceil(state.spoolEnergy)}%`, spoolX + 2, barY + barH + 10);
+
+    // Right: Seam Progress
+    const seamX = hudX + 20 + halfW;
+    ctx.fillStyle = "#e2d3be";
+    drawRoundedRect(seamX, barY, halfW, barH, 7);
+    ctx.fill();
+
+    const seamFillW = (halfW * state.pattern.stepIndex) / totalSteps;
+    if (seamFillW > 0) {
+      ctx.fillStyle = THREAD_PALETTE[state.shuttle.colorIndex];
+      drawRoundedRect(seamX, barY, seamFillW, barH, 7);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = "#4a2e1b";
+    ctx.textAlign = "right";
     ctx.fillText(
-      `Score: ${state.score}  •  Spool: ${Math.ceil(state.spoolEnergy)}%  •  ${currentPattern.name} (${state.pattern.stepIndex}/${currentPattern.points.length})`,
-      GAME_WIDTH / 2,
-      barY + barH + 14
+      `🪡 ${currentPattern.name} (${state.pattern.stepIndex}/${totalSteps})`,
+      seamX + halfW - 2,
+      barY + barH + 10
     );
 
     if (state.pattern.bannerTimer > 0) {
       ctx.fillStyle = "rgba(42, 157, 143, 0.92)";
-      drawRoundedRect(GAME_WIDTH / 2 - 125, 168, 250, 32, 16);
+      drawRoundedRect(GAME_WIDTH / 2 - 125, 108, 250, 32, 16);
       ctx.fill();
       ctx.fillStyle = "#ffffff";
       ctx.font = "bold 14px system-ui, sans-serif";
+      ctx.textAlign = "center";
       ctx.fillText(
         `PATTERN COMPLETE! +${state.pattern.lastPoints}`,
         GAME_WIDTH / 2,
-        185
+        125
       );
     }
   }
