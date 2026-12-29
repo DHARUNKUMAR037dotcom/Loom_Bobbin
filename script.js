@@ -26,6 +26,9 @@
     score: 0,
     bestScore: Number(localStorage.getItem(BEST_SCORE_KEY)) || 0,
     spoolEnergy: 100, // 0 to 100%
+    hitFlashTimer: 0,
+    hitFlashColor: "#e65c4f",
+    shakeTimer: 0,
     pointer: {
       x: GAME_WIDTH / 2,
       y: GAME_HEIGHT / 2,
@@ -216,6 +219,8 @@
     state.pattern.elapsed = 0;
     state.pattern.lastPoints = 0;
     state.pattern.bannerTimer = 0;
+    state.hitFlashTimer = 0;
+    state.shakeTimer = 0;
     state.particles = [];
     state.barrierCycle.index = 0;
     state.barrierCycle.phaseState = "warning";
@@ -292,6 +297,13 @@
       state.shuttle.vy *= damp;
       state.shuttle.x += state.shuttle.vx * dt;
       state.shuttle.y += state.shuttle.vy * dt;
+    }
+
+    if (state.hitFlashTimer > 0) {
+      state.hitFlashTimer = Math.max(0, state.hitFlashTimer - dt);
+    }
+    if (state.shakeTimer > 0) {
+      state.shakeTimer = Math.max(0, state.shakeTimer - dt);
     }
 
     // Clamp to boundaries and zero velocity on impact to prevent jitter
@@ -406,6 +418,15 @@
       state.pattern.bannerTimer = Math.max(0, state.pattern.bannerTimer - dt);
     }
 
+    // Environmental obstacle: wooden reed/beater bar at y = 486..500
+    const reedTop = 486;
+    if (state.shuttle.y + state.shuttle.halfH > reedTop) {
+      state.shuttle.y = reedTop - state.shuttle.halfH;
+      if (state.shuttle.vy > 0) {
+        state.shuttle.vy = -80;
+      }
+    }
+
     // Update cycling barrier phases (warning -> active -> next)
     state.barrierCycle.timer -= dt;
     if (state.barrierCycle.timer <= 0) {
@@ -438,20 +459,33 @@
 
       const dx = state.shuttle.x - b.x;
       const dy = state.shuttle.y - b.y;
-      const dist = Math.hypot(dx, dy);
-      if (dist < b.radius + 20) {
+      // Accurate ellipse-vs-circle collision matching the shuttle's 40x15 shape
+      const rx = state.shuttle.halfW + b.radius - 4;
+      const ry = state.shuttle.halfH + b.radius - 2;
+      const normDistSq = (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry);
+
+      if (normDistSq <= 1) {
         if (b.type === "amber") {
           state.shuttle.slowTimer = 1.2;
+          state.hitFlashColor = "#f2a93b";
+          state.hitFlashTimer = 0.25;
         } else if (b.type === "cyan") {
-          const nx = dist > 0 ? dx / dist : 0;
-          const ny = dist > 0 ? dy / dist : -1;
+          const dist = Math.hypot(dx, dy) || 1;
+          const nx = dx / dist;
+          const ny = dy / dist;
           state.shuttle.vx = nx * 260;
           state.shuttle.vy = ny * 260;
           state.shuttle.x += nx * 12;
           state.shuttle.y += ny * 12;
+          state.hitFlashColor = "#00b4d8";
+          state.hitFlashTimer = 0.25;
+          state.shakeTimer = 0.15;
         } else if (b.type === "red" && state.shuttle.hitCooldown <= 0) {
           state.spoolEnergy = Math.max(0, state.spoolEnergy - 18);
           state.shuttle.hitCooldown = 1.0;
+          state.hitFlashColor = "#e65c4f";
+          state.hitFlashTimer = 0.35;
+          state.shakeTimer = 0.22;
           spawnCollectParticles(state.shuttle.x, state.shuttle.y, "#e65c4f");
         }
       }
@@ -1144,12 +1178,28 @@
   function renderGraphics() {
     ctx.clearRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
 
+    ctx.save();
+    if (state.shakeTimer > 0) {
+      const mag = 4 * (state.shakeTimer / 0.22);
+      ctx.translate((Math.random() - 0.5) * mag * 2, (Math.random() - 0.5) * mag * 2);
+    }
+
     drawLoftBackground();
     drawHangingSpools();
     drawWoodenLoom();
     drawWeavingPathAndNodes();
     drawBarriers();
     drawWindingHUD();
+
+    if (state.hitFlashTimer > 0) {
+      ctx.strokeStyle = state.hitFlashColor;
+      ctx.lineWidth = 8;
+      ctx.globalAlpha = Math.min(1, state.hitFlashTimer * 2.5);
+      ctx.strokeRect(4, 4, GAME_WIDTH - 8, GAME_HEIGHT - 8);
+      ctx.globalAlpha = 1;
+    }
+
+    ctx.restore();
 
     if (state.mode === "title") {
       drawTitleOverlay();
