@@ -4,9 +4,6 @@
   const GAME_WIDTH = 480;
   const GAME_HEIGHT = 720;
 
-  const canvas = document.getElementById("gameCanvas");
-  const ctx = canvas.getContext("2d");
-
   const THREAD_PALETTE = [
     "#e65c4f", // Crimson
     "#f2a93b", // Saffron
@@ -16,7 +13,12 @@
     "#8ab17d", // Sage
   ];
 
+  let canvas = null;
+  let ctx = null;
+  let animationFrameId = null;
+
   const state = {
+    mode: "title", // "title" | "playing" | "paused"
     lastTime: 0,
     elapsed: 0,
     pointer: {
@@ -25,8 +27,27 @@
       isDown: false,
     },
     keys: new Set(),
+    shuttle: {
+      x: GAME_WIDTH / 2,
+      y: 474,
+      speed: 260,
+      colorIndex: 0,
+    },
   };
 
+  /**
+   * Initialize the HTML5 canvas and 2D rendering context.
+   */
+  function initCanvas() {
+    canvas = document.getElementById("gameCanvas");
+    ctx = canvas.getContext("2d");
+    canvas.width = GAME_WIDTH;
+    canvas.height = GAME_HEIGHT;
+  }
+
+  /**
+   * Convert client pointer coordinates to logical 480x720 canvas coordinates.
+   */
   function getCanvasCoords(event) {
     const rect = canvas.getBoundingClientRect();
     return {
@@ -35,12 +56,22 @@
     };
   }
 
-  function setupInput() {
+  /**
+   * Set up keyboard, mouse, and touch/pointer input listeners.
+   */
+  function handleInput() {
     canvas.addEventListener("pointerdown", (e) => {
       const pos = getCanvasCoords(e);
       state.pointer.x = pos.x;
       state.pointer.y = pos.y;
       state.pointer.isDown = true;
+
+      if (state.mode === "title") {
+        state.mode = "playing";
+      } else if (state.mode === "playing") {
+        state.shuttle.colorIndex =
+          (state.shuttle.colorIndex + 1) % THREAD_PALETTE.length;
+      }
     });
 
     canvas.addEventListener("pointermove", (e) => {
@@ -55,11 +86,51 @@
 
     window.addEventListener("keydown", (e) => {
       state.keys.add(e.code);
+
+      if (e.code === "Space" && state.mode === "title") {
+        e.preventDefault();
+        state.mode = "playing";
+      } else if (e.code === "KeyP") {
+        state.mode = state.mode === "playing" ? "paused" : "playing";
+      }
     });
 
     window.addEventListener("keyup", (e) => {
       state.keys.delete(e.code);
     });
+  }
+
+  /**
+   * Update all game objects for the current frame.
+   */
+  function updateGameObjects(dt) {
+    if (state.mode === "paused") {
+      return;
+    }
+
+    state.elapsed += dt;
+
+    if (state.mode === "title") {
+      state.shuttle.x = GAME_WIDTH / 2 + Math.sin(state.elapsed * 1.4) * 48;
+      return;
+    }
+
+    // Move shuttle with keyboard or pointer
+    const minX = 118;
+    const maxX = GAME_WIDTH - 118;
+
+    if (state.keys.has("ArrowLeft") || state.keys.has("KeyA")) {
+      state.shuttle.x -= state.shuttle.speed * dt;
+    }
+    if (state.keys.has("ArrowRight") || state.keys.has("KeyD")) {
+      state.shuttle.x += state.shuttle.speed * dt;
+    }
+    if (state.pointer.isDown) {
+      const dx = state.pointer.x - state.shuttle.x;
+      state.shuttle.x += dx * Math.min(1, dt * 10);
+    }
+
+    state.shuttle.x = Math.max(minX, Math.min(maxX, state.shuttle.x));
   }
 
   function drawRoundedRect(x, y, w, h, r) {
@@ -68,7 +139,6 @@
   }
 
   function drawLoftBackground() {
-    // Warm sunlit weaving loft wall
     const wallGrad = ctx.createLinearGradient(0, 0, 0, GAME_HEIGHT);
     wallGrad.addColorStop(0, "#fdf6e9");
     wallGrad.addColorStop(0.55, "#f6ebd8");
@@ -76,20 +146,17 @@
     ctx.fillStyle = wallGrad;
     ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
 
-    // Subtle loft window light beam from top-left
     const lightGrad = ctx.createRadialGradient(90, 80, 20, 140, 180, 360);
     lightGrad.addColorStop(0, "rgba(255, 250, 230, 0.75)");
     lightGrad.addColorStop(1, "rgba(255, 250, 230, 0)");
     ctx.fillStyle = lightGrad;
     ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
 
-    // Loft ceiling timber beams
     ctx.fillStyle = "#c89f74";
     ctx.fillRect(0, 0, GAME_WIDTH, 22);
     ctx.fillStyle = "#b08458";
     ctx.fillRect(0, 18, GAME_WIDTH, 6);
 
-    // Subtle wooden floor at bottom
     ctx.fillStyle = "#c59b6d";
     ctx.fillRect(0, GAME_HEIGHT - 44, GAME_WIDTH, 44);
     ctx.strokeStyle = "#a67c52";
@@ -108,7 +175,6 @@
     THREAD_PALETTE.forEach((color, i) => {
       const x = startX + i * spacing;
 
-      // Hanging cord
       ctx.strokeStyle = "#8c6d4f";
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -116,19 +182,16 @@
       ctx.lineTo(x, spoolY - 12);
       ctx.stroke();
 
-      // Spool wooden caps
       ctx.fillStyle = "#8b5a2b";
       drawRoundedRect(x - 14, spoolY - 14, 28, 6, 2);
       ctx.fill();
       drawRoundedRect(x - 14, spoolY + 14, 28, 6, 2);
       ctx.fill();
 
-      // Colorful yarn body
       ctx.fillStyle = color;
       drawRoundedRect(x - 11, spoolY - 8, 22, 22, 3);
       ctx.fill();
 
-      // Yarn wrap highlights
       ctx.strokeStyle = "rgba(255, 255, 255, 0.28)";
       ctx.lineWidth = 1.5;
       for (let wy = -3; wy <= 9; wy += 6) {
@@ -147,12 +210,10 @@
     const frameH = 516;
     const postW = 24;
 
-    // Loom shadow
     ctx.fillStyle = "rgba(74, 48, 26, 0.16)";
     drawRoundedRect(frameX + 6, frameY + 8, frameW, frameH, 10);
     ctx.fill();
 
-    // Vertical warp threads inside loom
     const innerLeft = frameX + postW + 14;
     const innerRight = frameX + frameW - postW - 14;
     const warpCount = 17;
@@ -168,18 +229,14 @@
       ctx.stroke();
     }
 
-    // Woven colorful tapestry band at the bottom of the loom
     const bandY = frameY + frameH - 120;
-    const bandH = 82;
     const rowH = 12;
     for (let r = 0; r < 6; r++) {
       const y = bandY + r * rowH;
-      const color = THREAD_PALETTE[r % THREAD_PALETTE.length];
-      ctx.fillStyle = color;
+      ctx.fillStyle = THREAD_PALETTE[r % THREAD_PALETTE.length];
       drawRoundedRect(innerLeft - 4, y, innerRight - innerLeft + 8, rowH - 2, 4);
       ctx.fill();
 
-      // Over-under weave notches
       ctx.fillStyle = "rgba(255, 255, 255, 0.18)";
       for (let c = 0; c < warpCount; c += 2) {
         const wx = innerLeft + c * warpStep + (r % 2 === 0 ? 0 : warpStep);
@@ -189,7 +246,6 @@
       }
     }
 
-    // Wooden reed / beater bar
     const reedY = bandY - 22;
     ctx.fillStyle = "#b57c4a";
     drawRoundedRect(frameX + 10, reedY, frameW - 20, 14, 4);
@@ -198,24 +254,20 @@
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    // Wooden shuttle resting on the reed
-    const shuttleX = GAME_WIDTH / 2 + Math.sin(state.elapsed * 1.4) * 48;
-    const shuttleY = reedY - 12;
+    // Wooden shuttle
     ctx.save();
-    ctx.translate(shuttleX, shuttleY);
+    ctx.translate(state.shuttle.x, state.shuttle.y);
     ctx.fillStyle = "#8c5228";
     ctx.beginPath();
     ctx.moveTo(-36, 0);
     ctx.quadraticCurveTo(0, -13, 36, 0);
     ctx.quadraticCurveTo(0, 13, -36, 0);
     ctx.fill();
-    // Bobbin thread inside shuttle
-    ctx.fillStyle = "#e65c4f";
+    ctx.fillStyle = THREAD_PALETTE[state.shuttle.colorIndex];
     drawRoundedRect(-14, -4, 28, 8, 3);
     ctx.fill();
     ctx.restore();
 
-    // Left & right wooden posts
     const woodGrad = ctx.createLinearGradient(frameX, 0, frameX + postW, 0);
     woodGrad.addColorStop(0, "#9c6234");
     woodGrad.addColorStop(0.5, "#b87a46");
@@ -227,14 +279,12 @@
     drawRoundedRect(frameX + frameW - postW, frameY, postW, frameH, 6);
     ctx.fill();
 
-    // Top & bottom wooden crossbeams
     ctx.fillStyle = "#a86c3b";
     drawRoundedRect(frameX - 10, frameY + 6, frameW + 20, 26, 6);
     ctx.fill();
     drawRoundedRect(frameX - 10, frameY + frameH - 32, frameW + 20, 26, 6);
     ctx.fill();
 
-    // Corner wooden pegs
     const pegs = [
       [frameX + 12, frameY + 19],
       [frameX + frameW - 12, frameY + 19],
@@ -249,8 +299,7 @@
     });
   }
 
-  function drawBeginnerUI() {
-    // Cozy title banner card
+  function drawTitleOverlay() {
     const cardX = 84;
     const cardY = 230;
     const cardW = GAME_WIDTH - 168;
@@ -264,19 +313,16 @@
     ctx.lineWidth = 3;
     ctx.stroke();
 
-    // Title
     ctx.fillStyle = "#4a2e1b";
     ctx.font = "bold 34px system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText("LOOM BOBBIN", GAME_WIDTH / 2, cardY + 52);
 
-    // Subtitle
     ctx.fillStyle = "#7d5a3c";
     ctx.font = "600 15px system-ui, sans-serif";
     ctx.fillText("Weave colorful tapestries", GAME_WIDTH / 2, cardY + 88);
 
-    // Beginner-friendly Start button
     const btnW = 190;
     const btnH = 42;
     const btnX = GAME_WIDTH / 2 - btnW / 2;
@@ -291,34 +337,45 @@
     ctx.fillText("TAP OR SPACE TO PLAY", GAME_WIDTH / 2, btnY + btnH / 2 + 1);
   }
 
-  function update(dt) {
-    state.elapsed += dt;
-  }
-
-  function render() {
+  /**
+   * Render all graphics for the current frame.
+   */
+  function renderGraphics() {
     ctx.clearRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
 
     drawLoftBackground();
     drawHangingSpools();
     drawWoodenLoom();
-    drawBeginnerUI();
+
+    if (state.mode === "title") {
+      drawTitleOverlay();
+    }
   }
 
-  function gameLoop(timestamp) {
+  /**
+   * Main animation loop driven by requestAnimationFrame.
+   */
+  function animate(timestamp) {
     const dt = state.lastTime ? Math.min((timestamp - state.lastTime) / 1000, 0.1) : 0;
     state.lastTime = timestamp;
 
-    update(dt);
-    render();
+    updateGameObjects(dt);
+    renderGraphics();
 
-    requestAnimationFrame(gameLoop);
+    animationFrameId = requestAnimationFrame(animate);
+  }
+
+  function startAnimation() {
+    if (animationFrameId === null) {
+      state.lastTime = 0;
+      animationFrameId = requestAnimationFrame(animate);
+    }
   }
 
   function init() {
-    canvas.width = GAME_WIDTH;
-    canvas.height = GAME_HEIGHT;
-    setupInput();
-    requestAnimationFrame(gameLoop);
+    initCanvas();
+    handleInput();
+    startAnimation();
   }
 
   init();
