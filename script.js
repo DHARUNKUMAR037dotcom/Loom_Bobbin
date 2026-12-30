@@ -241,29 +241,25 @@
 
       state.pointer.isDown = true;
 
-      // Pause button in bottom-left corner during play/pause
-    if (state.mode === "playing" || state.mode === "paused") {
-      ctx.fillStyle = "rgba(74, 46, 27, 0.85)";
-      drawRoundedRect(12, GAME_HEIGHT - 42, 34, 34, 17);
-      ctx.fill();
-      ctx.fillStyle = "#ffffff";
-      ctx.font = "15px system-ui, sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(state.mode === "paused" ? "▶" : "⏸", 29, GAME_HEIGHT - 24);
-    }
+      if (state.mode === "paused") {
+        const cardY = 225;
+        const btnW = 190;
+        const btnH = 40;
+        const btnX = GAME_WIDTH / 2 - btnW / 2;
+        if (pos.x >= btnX && pos.x <= btnX + btnW) {
+          if (pos.y >= cardY + 98 && pos.y <= cardY + 98 + btnH) {
+            state.mode = "playing";
+            return;
+          }
+          if (pos.y >= cardY + 146 && pos.y <= cardY + 146 + btnH) {
+            resetGame();
+            return;
+          }
+        }
+        return;
+      }
 
-    // Mute / Unmute button in bottom-right corner
-    ctx.fillStyle = "rgba(74, 46, 27, 0.85)";
-    drawRoundedRect(GAME_WIDTH - 46, GAME_HEIGHT - 42, 34, 34, 17);
-    ctx.fill();
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "16px system-ui, sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(audio.muted ? "🔇" : "🔊", GAME_WIDTH - 29, GAME_HEIGHT - 24);
-
-    if (state.mode === "title") {
+      if (state.mode === "title") {
         state.mode = "playing";
       } else if (state.mode === "levelcomplete") {
         startLevel2();
@@ -356,6 +352,11 @@
     state.currentLevel = 2;
     state.mode = "playing";
     state.spoolEnergy = 100;
+    state.shuttle.vx = 0;
+    state.shuttle.vy = 0;
+    state.shuttle.slowTimer = 0;
+    state.shuttle.hitCooldown = 0;
+    state.particles = [];
     state.pattern.stepIndex = 0;
     state.pattern.elapsed = 0;
     state.pattern.bannerTimer = 0;
@@ -415,28 +416,6 @@
     }
 
     state.elapsed += dt;
-
-    // Pause button in bottom-left corner during play/pause
-    if (state.mode === "playing" || state.mode === "paused") {
-      ctx.fillStyle = "rgba(74, 46, 27, 0.85)";
-      drawRoundedRect(12, GAME_HEIGHT - 42, 34, 34, 17);
-      ctx.fill();
-      ctx.fillStyle = "#ffffff";
-      ctx.font = "15px system-ui, sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(state.mode === "paused" ? "▶" : "⏸", 29, GAME_HEIGHT - 24);
-    }
-
-    // Mute / Unmute button in bottom-right corner
-    ctx.fillStyle = "rgba(74, 46, 27, 0.85)";
-    drawRoundedRect(GAME_WIDTH - 46, GAME_HEIGHT - 42, 34, 34, 17);
-    ctx.fill();
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "16px system-ui, sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(audio.muted ? "🔇" : "🔊", GAME_WIDTH - 29, GAME_HEIGHT - 24);
 
     if (state.mode === "title") {
       state.shuttle.x = GAME_WIDTH / 2 + Math.sin(state.elapsed * 1.4) * 48;
@@ -616,45 +595,6 @@
       }
     }
 
-    if (level >= 2 && state.barrierCycle.phaseState === "warning") {
-      const nextType = state.barrierCycle.order[state.barrierCycle.index];
-      const warnColors = {
-        red: "#e65c4f",
-        amber: "#f2a93b",
-        cyan: "#00b4d8",
-      };
-      const warnLabels = {
-        red: "⚠ RED HAZARD INCOMING!",
-        amber: "⚠ AMBER SNAG INCOMING!",
-        cyan: "⚠ CYAN PIN INCOMING!",
-      };
-      ctx.fillStyle = warnColors[nextType];
-      drawRoundedRect(GAME_WIDTH / 2 - 120, 102, 240, 26, 13);
-      ctx.fill();
-      ctx.fillStyle = "#ffffff";
-      ctx.font = "bold 12px system-ui, sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText(warnLabels[nextType], GAME_WIDTH / 2, 116);
-    }
-
-    if (level === 1 && state.mode === "playing") {
-      let tip = "Follow numbered seam waypoints (1 → 2 → 3 → 4)";
-      if (state.pattern.completedCount === 0 && state.pattern.stepIndex === 0) {
-        tip = "Move bobbin with Arrow keys or Drag to waypoint 1";
-      } else if (state.shuttle.windProgress < 20) {
-        tip = "Collect glowing thread nodes to wind & refill spool";
-      }
-
-      ctx.fillStyle = "rgba(74, 46, 27, 0.85)";
-      drawRoundedRect(GAME_WIDTH / 2 - 175, GAME_HEIGHT - 36, 350, 24, 12);
-      ctx.fill();
-      ctx.fillStyle = "#fdf6e9";
-      ctx.font = "600 11px system-ui, sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(tip, GAME_WIDTH / 2, GAME_HEIGHT - 24);
-    }
-
     if (state.pattern.bannerTimer > 0) {
       state.pattern.bannerTimer = Math.max(0, state.pattern.bannerTimer - dt);
     }
@@ -705,9 +645,10 @@
         const ry = state.shuttle.halfH + b.radius - 2;
         const normDistSq = (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry);
 
-        if (normDistSq <= 1) {
+        if (normDistSq <= 1 && state.shuttle.hitCooldown <= 0) {
           if (b.type === "amber") {
             state.shuttle.slowTimer = 1.2;
+            state.shuttle.hitCooldown = 0.6;
             state.hitFlashColor = "#f2a93b";
             state.hitFlashTimer = 0.25;
             playHit();
@@ -719,11 +660,12 @@
             state.shuttle.vy = ny * 260;
             state.shuttle.x += nx * 12;
             state.shuttle.y += ny * 12;
+            state.shuttle.hitCooldown = 0.35;
             state.hitFlashColor = "#00b4d8";
             state.hitFlashTimer = 0.25;
             state.shakeTimer = 0.15;
             playHit();
-          } else if (b.type === "red" && state.shuttle.hitCooldown <= 0) {
+          } else if (b.type === "red") {
             state.spoolEnergy = Math.max(0, state.spoolEnergy - 18);
             state.shuttle.hitCooldown = 1.0;
             state.hitFlashColor = "#e65c4f";
@@ -812,37 +754,6 @@
         maxLife: 0.45,
         color,
         size: 3 + Math.random() * 3,
-      });
-
-      // Moving tangled warp threads in Level 2: High-Pressure Finale
-      state.tangledWarps.forEach((tw) => {
-        tw.phase += dt * 5;
-        if (tw.tangleFlash > 0) {
-          tw.tangleFlash = Math.max(0, tw.tangleFlash - dt);
-        }
-        tw.y += tw.vy * dt;
-        if (tw.y < 185) {
-          tw.y = 185;
-          tw.vy = Math.abs(tw.vy);
-        } else if (tw.y > 445) {
-          tw.y = 445;
-          tw.vy = -Math.abs(tw.vy);
-        }
-
-        if (
-          Math.abs(state.shuttle.y - tw.y) < state.shuttle.halfH + 5 &&
-          state.shuttle.hitCooldown <= 0
-        ) {
-          tw.tangleFlash = 0.6;
-          state.shuttle.slowTimer = 0.65;
-          state.spoolEnergy = Math.max(0, state.spoolEnergy - 8);
-          state.shuttle.hitCooldown = 1.0;
-          state.hitFlashColor = "#8c3b2b";
-          state.hitFlashTimer = 0.28;
-          state.shakeTimer = 0.18;
-          playHit();
-          spawnCollectParticles(state.shuttle.x, state.shuttle.y, "#8c3b2b");
-        }
       });
     }
   }
@@ -1298,48 +1209,11 @@
       barY + barH + 10
     );
 
-    if (level >= 2 && state.barrierCycle.phaseState === "warning") {
-      const nextType = state.barrierCycle.order[state.barrierCycle.index];
-      const warnColors = {
-        red: "#e65c4f",
-        amber: "#f2a93b",
-        cyan: "#00b4d8",
-      };
-      const warnLabels = {
-        red: "⚠ RED HAZARD INCOMING!",
-        amber: "⚠ AMBER SNAG INCOMING!",
-        cyan: "⚠ CYAN PIN INCOMING!",
-      };
-      ctx.fillStyle = warnColors[nextType];
-      drawRoundedRect(GAME_WIDTH / 2 - 120, 102, 240, 26, 13);
-      ctx.fill();
-      ctx.fillStyle = "#ffffff";
-      ctx.font = "bold 12px system-ui, sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText(warnLabels[nextType], GAME_WIDTH / 2, 116);
-    }
-
-    if (level === 1 && state.mode === "playing") {
-      let tip = "Follow numbered seam waypoints (1 → 2 → 3 → 4)";
-      if (state.pattern.completedCount === 0 && state.pattern.stepIndex === 0) {
-        tip = "Move bobbin with Arrow keys or Drag to waypoint 1";
-      } else if (state.shuttle.windProgress < 20) {
-        tip = "Collect glowing thread nodes to wind & refill spool";
-      }
-
-      ctx.fillStyle = "rgba(74, 46, 27, 0.85)";
-      drawRoundedRect(GAME_WIDTH / 2 - 175, GAME_HEIGHT - 36, 350, 24, 12);
-      ctx.fill();
-      ctx.fillStyle = "#fdf6e9";
-      ctx.font = "600 11px system-ui, sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(tip, GAME_WIDTH / 2, GAME_HEIGHT - 24);
-    }
-
     if (state.pattern.bannerTimer > 0) {
+      const bannerY =
+        level >= 2 && state.barrierCycle.phaseState === "warning" ? 136 : 108;
       ctx.fillStyle = "rgba(42, 157, 143, 0.92)";
-      drawRoundedRect(GAME_WIDTH / 2 - 125, 108, 250, 32, 16);
+      drawRoundedRect(GAME_WIDTH / 2 - 125, bannerY, 250, 32, 16);
       ctx.fill();
       ctx.fillStyle = "#ffffff";
       ctx.font = "bold 14px system-ui, sans-serif";
@@ -1347,7 +1221,7 @@
       ctx.fillText(
         `PATTERN COMPLETE! +${state.pattern.lastPoints}`,
         GAME_WIDTH / 2,
-        125
+        bannerY + 17
       );
     }
   }
